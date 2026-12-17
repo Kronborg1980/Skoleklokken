@@ -1,4 +1,5 @@
 // Adresser og køreafstand via openrouteservice (HeiGIT, Heidelberg). Gratis nøgle: account.heigit.org
+import { POS, langt } from "./geo.mjs";
 const base = (env) => env.ORS_BASE || "https://api.heigit.org";
 export const adrKlar = (env) => !!env.ORS_KEY;
 const TRAVLT = "Adressetjenesten svarer ikke lige nu. Prøv igen om lidt.";
@@ -17,8 +18,8 @@ async function hent(env, path, init = {}) {
 }
 
 // Højst 4 forslag i Danmark. Position rundes til ca. 10 m.
-export async function findAdresse(env, q) {
-  const u = new URLSearchParams({ text: String(q).slice(0, 120), "boundary.country": "DK", "focus.point.lat": "57.4", "focus.point.lon": "10.05", layers: "address,street,venue", size: "6" });
+export async function findAdresse(env, q, naer = [57.4, 10.05]) {
+  const u = new URLSearchParams({ text: String(q).slice(0, 120), "boundary.country": "DK", "focus.point.lat": String(naer[0]), "focus.point.lon": String(naer[1]), layers: "address,street,venue", size: "6" });
   const d = await hent(env, "/pelias/v1/search?" + u), set = new Set();
   return (d.features || []).map((f) => {
     const p = f.properties || {}, c = f.geometry?.coordinates || [];
@@ -27,11 +28,20 @@ export async function findAdresse(env, q) {
   }).filter((x) => x.navn && x.pos.every(Number.isFinite) && !set.has(x.navn) && set.add(x.navn)).slice(0, 4);
 }
 
-// Arbejdsstedets position. Bruges kun, når husnummeret faktisk er fundet i det rigtige område.
+// "Sdr Ringgade 79, 9740 Jerslev Sogn" → "Søndre Ringgade 79, 9740 Jerslev"
+export const pudsAdr = (a) => a.replace(/\bSdr\.?(?=\s)/i, "Søndre").replace(/\bNdr\.?(?=\s)/i, "Nørre").replace(/\bGl\.?(?=\s)/i, "Gammel").replace(/\bSkt?\.?(?=\s)/i, "Sankt").replace(/\s+Sogn$/i, "");
+const ens = (t) => t.toLowerCase().replace(/aa/g, "å").replace(/[^a-z0-9æøå]/g, "");
+// Arbejdsstedets position: helst husnummeret, ellers vejen. Skal ligge i eller tæt på postnummeret.
 export async function stedPos(env, adr) {
-  const x = (await findAdresse(env, adr)).find((a) => a.hus); if (!x) return null;
-  const nr = adr.match(/\s(\d+)/)?.[1], vej = adr.split(/[\s,]/)[0].toLowerCase();
-  return x.navn.toLowerCase().includes(vej) && (!nr || new RegExp(`\\s${nr}(?!\\d)`).test(x.navn)) && x.pos[0] > 56.8 && x.pos[0] < 57.9 ? x.pos : null;
+  const a = pudsAdr(adr), zip = a.match(/,\s*(\d{4})\s/)?.[1], [, vej, nr] = a.match(/^(.*?)\s+(\d+)\s*[a-zæøå]?\s*(?:,|$)/i) || [, a.split(",")[0], ""], midt = POS[zip];
+  if (!midt || !vej) return null;
+  const god = (x) => ens(x.navn).startsWith(ens(vej)) && langt(x.pos, midt) <= 15;
+  const hus = (x) => x.hus && new RegExp(`\\s${nr}(?!\\d)`).test(x.navn);
+  const fund = (await findAdresse(env, a, midt)).filter(god), h = nr && fund.find(hus);
+  if (h) return { pos: h.pos, via: "hus" };
+  const v = [...fund, ...(await findAdresse(env, `${vej}, ${zip}`, midt)).filter(god)];
+  const b = (nr && v.find(hus)) || v.find((x) => !x.hus) || v[0];
+  return b ? { pos: b.pos, via: nr && hus(b) ? "hus" : "vej" } : null;
 }
 
 const punkt = (p) => Array.isArray(p) && p.length === 2 && p[0] > 54 && p[0] < 58.5 && p[1] > 7.5 && p[1] < 15.8;

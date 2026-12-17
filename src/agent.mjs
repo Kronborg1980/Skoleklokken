@@ -14,7 +14,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, adr: j.adr || undefined, pos: j.pos || undefined, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, adr: j.adr || undefined, pos: j.pos || undefined, via: j.via, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -102,7 +102,7 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
     for (const j of Object.values(state.jobs)) { // arbejdsstedets adresse og position, én gang pr. job
       if (!j.teacher || !j.done || !j.txt || a >= 10) continue;
       if (j.adr === undefined) { a++; j.adr = adresseI(await env.KV.get("text:" + j.id)); }
-      if (adrKlar(env) && j.adr && j.pos === undefined) { a++; try { j.pos = await stedPos(env, j.adr); } catch (e) { break; } }
+      if (adrKlar(env) && j.adr && !j.pos && j.via !== "ingen") { a++; try { const p = await stedPos(env, j.adr); j.pos = p?.pos || null; j.via = p?.via || "ingen"; } catch (e) { break; } }
     }
     let m = 0;
     for (const j of Object.values(state.jobs)) {
@@ -161,7 +161,7 @@ export async function laesNu(env, id, openBrowser, now) {
     await env.KV.put("text:" + id, text.slice(0, 9000), { expirationTtl: 150 * 86400 });
   }
   adr ||= j.adr || adresseI(text); let pos = j.pos;
-  if (adr && !pos && adrKlar(env)) pos = await stedPos(env, adr).catch(() => null);
+  if (adr && !pos && adrKlar(env)) pos = (await stedPos(env, adr).catch(() => null))?.pos;
   for (const x of [t, b]) if (x) { x.txt = 1; x.adr = adr || ""; if (pos) x.pos = pos; }
   if (t && !t.hoved && env.GEMINI_API_KEY) try { Object.assign(t, await laesFag(env, t.title, text, FAG)); } catch (e) { console.error("fag", e); }
   if (t) await env.KV.put("state", JSON.stringify(state)); if (b) await env.KV.put("bred", JSON.stringify(bred));
