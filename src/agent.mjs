@@ -1,16 +1,19 @@
 // Selve agenten: hent → vurdér → gem → ring.
 import { classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
+import { deepSearch } from "./deep.mjs";
+import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
 
 const JOBNET_EVERY = 115 * 60e3; // hver 2. time, så den gratis browser-kvote rækker
 const MAX_DETAILS = 8;
 const DOWN_ALERT_H = 24;
-export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet" };
+export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet", deep: "dybdesøgningen" };
+const MAIN_Q = ["lærer", "underviser"], EXTRA_Q = ["skole", "tysk", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, mine: j.mine, other: j.other, level: j.level, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, mine: j.mine, other: j.other, level: j.level, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
-export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
+export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
   const iso = now.toISOString(), today = iso.slice(0, 10);
   const src = (n) => (state.sources[n] ||= { okAt: null, failSince: null });
@@ -34,9 +37,17 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
         if (!openBrowser) throw Error("Browseren er ikke slået til i Cloudflare");
         browser = await openBrowser();
         page = await browser.newPage();
-        return readJobnet(page, env, jn.okAt, now);
+        const q = (jn.q ||= {}), extra = [...EXTRA_Q].sort((a, b) => (q[a] || "").localeCompare(q[b] || "")).slice(0, 2);
+        const qs = [...MAIN_Q, ...extra].map((x) => ({ q: x, since: q[x] || null }));
+        const jobs = await readJobnet(page, env, qs, now);
+        for (const x of qs) q[x.q] = iso;
+        return jobs;
       }));
     }
+
+    // Hele nettet, én gang i døgnet om morgenen (eller når man beder om det)
+    const dp = state.sources.deep;
+    if (env.GEMINI_API_KEY && (opt.deep || (opt.jobnet === undefined && h >= 6 && (!dp?.triedAt || now - Date.parse(dp.triedAt) >= 20 * 3600e3)))) found = found.concat(await run("deep", () => deepSearch(env, now)));
 
     // Samme job kan ligge flere steder – behold ét, men lær af begge
     const byTitle = new Map(Object.values(state.jobs).map((j) => [normTitle(j.title), j]));
@@ -70,7 +81,7 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
       Object.assign(j, classify(j, d?.text || ""), { done: true });
       if (j.teacher) j.txt = d ? 1 : 0;
       if (j.teacher) await env.KV.put("text:" + j.id, (d?.text || j.teaser || "").slice(0, 9000), { expirationTtl: 150 * 86400 }); // til AI'en
-      delete j.teaser;
+      delete j.teaser; delete j.full;
     }
   } finally { if (browser) await browser.close().catch(() => {}); }
 
@@ -85,6 +96,7 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
   await env.KV.put("state", JSON.stringify(state)); // gem før der ringes
 
   await ring(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), push, downs, now);
+  if (sendMail) await mailRound(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), sendMail, now, h);
   return state;
 }
 

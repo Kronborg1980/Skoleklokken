@@ -116,10 +116,10 @@ async function until(page, fn, test, ms) {
 }
 
 // Nyeste først. Stopper når vi når opslag, der er ældre end sidste vellykkede tjek.
-export async function readJobnet(page, env, since, now) {
+export async function readJobnet(page, env, queries, now) {
   const all = new Map();
-  for (const q of ["lærer", "underviser"]) {
-    const url = `${JN(env)}/find-job?searchString=${encodeURIComponent(q)}&postalCode=9800&kmRadius=30&orderType=PublicationDate`;
+  for (const { q, since } of queries) {
+    const url = `${JN(env)}/find-job?searchString=${encodeURIComponent(q)}&postalCode=9800&kmRadius=45&orderType=PublicationDate`;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
     let r = await until(page, readResults, (v) => v.total === 0 || (v.total > 0 && v.cards.length > 0), 15000);
     if (!r || r.total === null) throw Error("Jobnet svarede ikke som ventet");
@@ -149,6 +149,7 @@ export async function readJobnetDetail(page, job, now) {
 
 export async function fetchDetail(env, job, page, now) {
   if (job.source === "jobnet") return job.readable && page ? readJobnetDetail(page, job, now) : { text: "", zip: null, deadline: null };
+  if (job.source === "deep") return { text: job.full || "", zip: null, deadline: null };
   const html = await getHtml(job.url);
   return job.source === "kommune" ? parseJobbankDetail(html, now) : parseLaererjobDetail(html, job.title);
 }

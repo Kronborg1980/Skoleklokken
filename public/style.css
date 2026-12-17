@@ -124,3 +124,9 @@ dialog::backdrop{background:rgba(4,5,18,.72)}
 .forslag{display:flex;flex-wrap:wrap;gap:8px}.forslag button{font-size:15px;font-weight:550;border-radius:99px}
 #toast{position:fixed;inset:auto 16px calc(env(safe-area-inset-bottom) + 104px);width:auto;max-width:560px;margin:auto;border:0;background:#f5f6ff;color:#12142e;padding:14px 18px;border-radius:18px;font-weight:600;box-shadow:0 0 34px -6px var(--c3)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.dyb{display:block;width:100%;text-align:left;padding:18px;border-radius:24px;margin-bottom:4px;background:linear-gradient(110deg,color-mix(in srgb,var(--c5) 45%,transparent),color-mix(in srgb,var(--c4) 40%,transparent))}
+.dyb b{display:block;font-size:19px;margin-bottom:4px}.dyb span{font-weight:400;line-height:1.4;color:#dfe3ff}
+.foto{display:flex;align-items:center;gap:12px;margin-top:14px}.foto img,.foto i{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:none;background:var(--glass2);border:2px solid var(--c3);box-shadow:0 0 18px -4px var(--c3)}.foto .file{flex:1}
+.ark{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:16px -18px 6px;padding:0 18px 12px}.ark>div{flex:0 0 88%;scroll-snap-align:center;border-radius:6px;overflow:hidden;box-shadow:0 12px 34px -8px #000}.ark svg{display:block;width:100%;height:auto}
+.farver{display:flex;justify-content:space-between;gap:8px;margin-top:14px}.farver button{width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.35)}.farver button[aria-pressed=true]{outline:3px solid #fff;outline-offset:3px}
+.ark text{white-space:pre}

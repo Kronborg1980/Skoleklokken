@@ -2,7 +2,9 @@ import puppeteer from "@cloudflare/puppeteer";
 import { sendWebPush, createVapidKeys, validateSubscription } from "./web-push.mjs";
 import { runAgent, cleanJob } from "./agent.mjs";
 import { cleanPrefs, ZIPS } from "./match.mjs";
-import { handleAi, aiReady } from "./ai.mjs";
+import { handleAi, aiReady, checkKode } from "./ai.mjs";
+import { mailReady, validMail, saveMail, stopMail, stopByToken, smtpSend } from "./mail.mjs";
+import { connect } from "cloudflare:sockets";
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const MAX_SUBS = 20;
@@ -19,15 +21,21 @@ async function vapid(env) {
 const deps = (env) => ({
   now: new Date(),
   openBrowser: env.BROWSER ? () => puppeteer.launch(env.BROWSER) : null,
+  sendMail: mailReady(env) ? (m) => smtpSend(connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on", allowHalfOpen: false }), { user: env.GMAIL_USER.trim(), pass: env.GMAIL_KODE.replace(/\s/g, ""), ...m }) : null,
   push: async (sub, payload) => sendWebPush(sub, await vapid(env), payload),
 });
 
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env) });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
+  if (path === "/api/mail/afmeld") {
+    const t = new URL(req.url).searchParams.get("t") || "", page = (x) => new Response(`<!DOCTYPE html><html lang="da"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Skoleklokken</title><body style="font:18px/1.5 system-ui;background:#14163a;color:#fff;padding:40px 24px;max-width:480px;margin:auto"><h1>Skoleklokken</h1>${x}`, { headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" } });
+    if (req.method === "POST") { await stopByToken(env, t); return page("<p>Du får ikke flere mails.</p>"); }
+    return page(`<form method="post"><p>Vil du stoppe mails om nye job?</p><button style="font:700 18px system-ui;padding:14px 22px;border-radius:14px;border:0;background:#ffc94d">Ja, stop mails</button></form>`);
+  }
   if (req.method !== "POST") return json({ error: "Findes ikke" }, 404);
   if (req.headers.get("Origin") !== new URL(req.url).origin) return json({ error: "Ikke tilladt" }, 403);
 
@@ -41,6 +49,24 @@ async function api(req, env, path) {
   try { body = await req.json(); } catch { return json({ error: "Ugyldig forespørgsel" }, 400); }
 
   if (path === "/api/ai") { const r = await handleAi(env, body); return json(r.data, r.status); }
+  if (path === "/api/deep") {
+    if (!aiReady(env)) return json({ error: "Dybdesøgning kræver, at AI er slået til" }, 503);
+    const no = await checkKode(env, body); if (no) return json(no.data, no.status);
+    const last = (await env.KV.get("state", "json"))?.sources?.deep?.okAt;
+    if (last && Date.now() - Date.parse(last) < 30 * 60e3) return json({ error: "Jeg har lige søgt hele nettet igennem. Prøv igen om en halv time." }, 429);
+    const before = Object.keys((await env.KV.get("state", "json"))?.jobs || {}), s = await runAgent(env, deps(env), { jobnet: false, deep: true });
+    if (s.sources.deep.failSince) return json({ error: s.sources.deep.error }, 503);
+    return json({ ok: true, nye: Object.values(s.jobs).filter((j) => j.teacher && j.done && !before.includes(j.id)).length });
+  }
+  if (path === "/api/mail" || path === "/api/mail/stop") {
+    if (!mailReady(env)) return json({ error: "Mail er ikke slået til i Cloudflare endnu" }, 503);
+    const no = await checkKode(env, body); if (no) return json(no.data, no.status);
+    const to = String(body.to || "").trim(); if (!validMail(to)) return json({ error: "Tjek mailadressen" }, 400);
+    if (path === "/api/mail/stop") { await stopMail(env, to); return json({ ok: true }); }
+    const s = (await env.KV.get("state", "json")) || { jobs: {} };
+    try { const r = await saveMail(env, { ...body, to }, Object.values(s.jobs).filter((j) => j.done && j.teacher), deps(env).sendMail, new URL(req.url).origin); return r.error ? json(r, 429) : json({ ok: true }); }
+    catch (e) { console.error("mail", e); return json({ error: String(e.message).slice(0, 140) }, 502); }
+  }
   if (path === "/api/push/subscribe") {
     let sub;
     try { sub = validateSubscription(body.subscription); } catch (e) { return json({ error: e.message }, 400); }

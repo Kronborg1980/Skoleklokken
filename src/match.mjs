@@ -36,7 +36,7 @@ export function classify(job, text = "") {
   return { teacher, mine, other, level: mine.length ? "top" : other.length ? "andre" : "god" };
 }
 
-export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev" };
+export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn" };
 export function zipFromTown(town) {
   const t = String(town || "").trim().toLowerCase();
   return Object.keys(ZIPS).find((z) => t === ZIPS[z].toLowerCase() || t.startsWith(ZIPS[z].toLowerCase() + " ")) || null;

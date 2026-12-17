@@ -68,11 +68,17 @@ const fail = (status, error) => ({ status, data: { error } });
 
 export const aiReady = (env) => !!(env.GEMINI_API_KEY && env.APP_KODE);
 
-export async function handleAi(env, b, now = new Date()) {
-  if (!aiReady(env)) return fail(503, "AI er ikke slået til endnu. Læg GEMINI_API_KEY og APP_KODE ind i Cloudflare.");
+// Returnerer en fejl, eller null når koden er rigtig
+export async function checkKode(env, b, now = new Date()) {
   const bad = "kode:" + now.toISOString().slice(0, 13), misses = +(await env.KV.get(bad)) || 0;
   if (misses >= 20) return fail(429, "For mange forkerte koder. Prøv igen om en time.");
   if (!(await same(cut(b.kode, 200).trim(), env.APP_KODE.trim()))) { await env.KV.put(bad, String(misses + 1), { expirationTtl: 7200 }); return fail(401, "Forkert kode"); }
+  return null;
+}
+
+export async function handleAi(env, b, now = new Date()) {
+  if (!aiReady(env)) return fail(503, "AI er ikke slået til endnu. Læg GEMINI_API_KEY og APP_KODE ind i Cloudflare.");
+  const no = await checkKode(env, b, now); if (no) return no;
   if (b.task === "ping") return { status: 200, data: { ok: true } };
 
   const own = b.job && /^(egen|uop)-/.test(String(b.job.id));

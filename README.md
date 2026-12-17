@@ -19,9 +19,16 @@ Læg to hemmeligheder ind i Cloudflare (Settings → Variables and Secrets, type
 - `GEMINI_API_KEY` – nøgle fra Google AI Studio
 - `APP_KODE` – en kode, familien selv finder på. Den låser AI-delen op i appen.
 
+Job på mail kræver to mere:
+- `GMAIL_USER` – den Gmail-adresse, der sendes fra
+- `GMAIL_KODE` – en app-adgangskode fra https://myaccount.google.com/apppasswords (ikke den normale kode)
+
+Dybdesøgning: hver morgen søger AI'en hele nettet med Google. Hvert fund åbnes og tjekkes, før det vises.
+
 Højst 120 AI-kald om dagen. Profil, CV og ansøgninger gemmes kun på telefonen.
 
 ## Filer
+- `src/deep.mjs` – dybdesøgning · `src/mail.mjs` – job på mail · `public/pdf.js` – ansøgning som PDF (bruger jsPDF, MIT)
 - `src/ai.mjs` – vurdering, udkast, coach, feedback, chat og øvesamtale
 - `src/agent.mjs` – hent, vurdér, gem, ring
 - `src/sources.mjs` – kilderne (jobbank.dk er slukket, fordi den afviser servere)
