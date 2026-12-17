@@ -147,3 +147,5 @@ label.f code{display:block;background:rgba(6,8,28,.7);border:1px dashed var(--li
 #hej.inde::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px 1px var(--ok);flex:none}
 #hej small{font-size:15px;font-weight:450;color:var(--soft)}
 .hjaelp{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.hjaelp summary{font-weight:600}.hjaelp p{margin-top:8px}.hjaelp a{color:var(--gold)}
+.chip.gerne{color:var(--gold);border:1.5px dashed var(--gold)}.faglinje{margin-top:10px;font-weight:600;color:var(--gold)}
+.chip.ikke{color:var(--bad);border-color:var(--bad)}

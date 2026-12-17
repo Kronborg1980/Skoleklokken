@@ -41,8 +41,10 @@ export function zipFromTown(town) {
 
 // Hvert job kender alle sine fag. Hvilke der er "dine", afgøres af den enkelte brugers valg – det første er vigtigst.
 export const FAG = SUBJECTS.map((s) => s.name);
-export const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
+// hoved = det skolen søger, gerne = en fordel. Kendes kun, når AI'en har læst opslaget.
+export const jobFag = (j) => j.hoved ? [...j.hoved, ...(j.gerne || [])] : j.fag || [...(j.mine || []), ...(j.other || [])];
 export const mine = (prefs, j) => (prefs.fag || []).filter((f) => jobFag(j).includes(f));
+export const hoved = (prefs, j) => mine(prefs, j).filter((f) => !j.hoved || j.hoved.includes(f));
 
 export function cleanPrefs(p = {}) {
   const zips = Array.isArray(p.zips) ? p.zips.map(String).filter((z) => ZIPS[z]) : [];

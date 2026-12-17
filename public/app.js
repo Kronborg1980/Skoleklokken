@@ -52,7 +52,17 @@ const jobById = (id) => data.jobs.find((j) => j.id === id) || own.find((j) => j.
 const wants = (j) => prefs.zips.includes(j.zip || "9800"); // alle fag er med
 const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
 const mine = (j) => prefs.fag.filter((f) => jobFag(j).includes(f)); // dine fag, det vigtigste først
-const rang = (j) => { const i = prefs.fag.findIndex((f) => jobFag(j).includes(f)); return i < 0 ? 99 : i; };
+const staerk = (j) => mine(j).filter((f) => !j.hoved || j.hoved.includes(f)); // fag, skolen faktisk søger
+const rang = (j) => { const i = prefs.fag.indexOf(staerk(j)[0]), g = prefs.fag.indexOf(mine(j)[0]); return i >= 0 ? i : g >= 0 ? 50 + g : 99; };
+// Siger rent ud, hvad skolen søger, og om det vigtigste fag mangler
+function fagLinje(j) {
+  if (j.uop || !j.source) return "";
+  const t = []; const og = (a) => a.map((x) => x.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " og $1");
+  if (!j.laest) t.push("Opslaget er ikke læst helt igennem endnu."); else if (j.hoved?.length && !staerk(j).length) t.push(`Skolen søger ${og(j.hoved)}.`);
+  return t.length ? `<p class="faglinje">${esc(t.join(" "))}</p>` : "";
+}
+const mangler = (j) => !j.uop && j.source && prefs.fag[0] && jobFag(j).length > 0 && !jobFag(j).includes(prefs.fag[0]);
+const matchOk = (j) => { const m = ai[j.id]?.match; return m && (m.laest || !j.source) ? m : null; }; // vurderinger lavet uden opslagets tekst tæller ikke
 const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 2 ? "lige nu" : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} t. siden` : `for ${Math.round(m / 1440)} dage siden`; };
 const M = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
 function left(d) { const n = new Date(); return Math.round((Date.parse(d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); }
@@ -71,13 +81,13 @@ const thinking = (t) => `<div class="think"><i></i><i></i><i></i>${esc(t)}</div>
 function setMark(id, patch) { marks[id] = { status: "", ...marks[id], job: slimKeep(jobById(id)), ...patch }; save("marks", marks); sync(); }
 const slimKeep = (j) => j && { ...j, text: undefined };
 function card(j) {
-  const m = marks[j.id] || {}, a = ai[j.id]?.match, isNew = lastVisit && j.firstSeen > lastVisit && !m.status;
-  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...mine(j).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...jobFag(j).filter((f) => !prefs.fag.includes(f)).slice(0, 3).map((s) => `<span class="chip">${esc(s)}</span>`)].join("");
-  return `<button class="job glass ${mine(j).length || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
+  const m = marks[j.id] || {}, a = matchOk(j), isNew = lastVisit && j.firstSeen > lastVisit && !m.status;
+  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...staerk(j).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(j.hoved || jobFag(j)).filter((f) => !prefs.fag.includes(f)).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`), ...mine(j).filter((f) => !staerk(j).includes(f)).map((s) => `<span class="chip gerne">gerne ${esc(s.toLowerCase())}</span>`), mangler(j) ? `<span class="chip ikke">${esc(prefs.fag[0])} nævnes ikke</span>` : ""].join("");
+  return `<button class="job glass ${staerk(j).length || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
 }
 function pushCard() {
   const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  if (sub) return `<div class="ok glass"><b>Klokken ringer ved nye job</b><button class="plain" data-do="pushOff">Slå fra</button></div>`;
+  if (sub) return `<div class="ok glass"><b>Klokken er slået til</b><button class="plain" data-do="pushOff">Slå fra</button></div>`;
   const inst = installEvt ? `<button class="main" data-do="install">Installér som app</button>` : "";
   if (!can) return ios ? `<div class="card glass led"><h2>Læg appen på hjemmeskærmen</h2><p class="s">Tryk på Del i Safari, og vælg “Føj til hjemmeskærm”. Åbn den derfra, så kan du slå klokken til.</p></div>` : `<div class="card glass"><h2>Åbn appen i Chrome</h2><p class="s">Denne browser kan ikke vise notifikationer.</p></div>`;
   if (Notification.permission === "denied") return `<div class="card glass led"><h2>Lås op for notifikationer</h2><p class="s">Telefonen har sagt nej på forhånd, så du skal give lov ét sted:</p>${standalone()
@@ -179,7 +189,7 @@ addEventListener("popstate", (e) => { if ($("#sheet").open) $("#sheet").close();
 const VIEWS = {
   job() {
     const n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
-    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => rang(a) - rang(b) || (n[ai[a.id]?.match?.niveau] ?? 1.5) - (n[ai[b.id]?.match?.niveau] ?? 1.5) || (a.deadline || "9").localeCompare(b.deadline || "9"));
+    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => rang(a) - rang(b) || (n[matchOk(a)?.niveau] ?? 1.5) - (n[matchOk(b)?.niveau] ?? 1.5) || (a.deadline || "9").localeCompare(b.deadline || "9"));
     const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
     const near = {}; for (const j of data.jobs) if (j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
     for (const z in near) near[z].sort((a, b) => rang(a) - rang(b));
@@ -279,19 +289,19 @@ function go(v) { view = v; document.activeElement?.blur?.(); render(); scrollTo(
 function openJob(id, start) {
   const j = jobById(id); if (!j) return toast("Jobbet findes ikke længere");
   cur = id; drawSheet(); if (!$("#sheet").open) $("#sheet").showModal();
-  if (aiOn() && !ai[id]?.match && !j.uop) doMatch(id);
+  if (aiOn() && !matchOk(j) && !j.uop && (j.laest || !j.source)) doMatch(id);
   if (start && aiOn()) { setMark(id, { skriv: "ai", status: marks[id]?.status || "gemt" }); drawSheet(); if (!ai[id]?.draft) doDraft(); }
 }
 const busy = {};
 function drawSheet() {
   const j = jobById(cur); if (!j) return;
-  const m = marks[cur] || {}, a = ai[cur] || {}, b = busy[cur] || {}, keepTop = $("#sheet .sheet")?.scrollTop || 0;
+  const m = marks[cur] || {}, a = { ...ai[cur], match: matchOk(j) }, b = busy[cur] || {}, keepTop = $("#sheet .sheet")?.scrollTop || 0;
   const way = m.skriv, st = m.status;
   $("#sheet").innerHTML = `<div class="sheet"><button class="luk" data-do="luk" aria-label="Luk">✕</button>
-    <h2>${esc(j.title)}</h2><p class="s" style="margin-top:6px">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>
+    <h2>${esc(j.title)}</h2><p class="s" style="margin-top:6px">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}
     <div class="row">${/^https?:/.test(j.url || "") ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Se opslaget</a>` : ""}<button data-st="${st === "gemt" ? "" : "gemt"}" aria-pressed="${!!st}" class="valg" style="font-size:16px">${st ? "Gemt ♥" : "Gem"}</button></div>
     ${!aiOn() ? `<div style="margin-top:14px">${lockCard()}</div>` : `
-    ${j.uop ? "" : `<div class="box">${b.match ? thinking("Læser opslaget og din profil") : a.match ? `<div class="chips"><span class="chip niv">${esc(a.match.niveau)} match</span></div><p>${esc(a.match.kort)}</p><h3>Taler for</h3>${list(a.match.plus)}${a.match.minus?.length ? `<h3>Vær klar på</h3>${list(a.match.minus)}` : ""}<h3>Byg ansøgningen på</h3><p>${esc(a.match.vinkel)}</p><button class="plain" data-do="match" style="padding:0;margin-top:6px">Vurdér igen</button>` : `<p class="s">Skal jeg vurdere, om jobbet passer til dig?</p><button data-do="match" style="margin-top:10px">Vurdér jobbet</button>`}</div>`}
+    ${j.uop ? "" : `<div class="box">${b.match ? thinking("Læser opslaget og din profil") : a.match ? `<div class="chips"><span class="chip niv">${esc(a.match.niveau)} match</span></div><p>${esc(a.match.kort)}</p><h3>Taler for</h3>${list(a.match.plus)}${a.match.minus?.length ? `<h3>Vær klar på</h3>${list(a.match.minus)}` : ""}<h3>Byg ansøgningen på</h3><p>${esc(a.match.vinkel)}</p><button class="plain" data-do="match" style="padding:0;margin-top:6px">Vurdér igen</button>` : j.source && !j.laest ? `<p class="s">Jeg vurderer jobbet, når jeg har læst hele opslaget. Det sker ved næste tjek af Jobnet.</p>` : `<p class="s">Skal jeg vurdere, om jobbet passer til dig?</p><button data-do="match" style="margin-top:10px">Vurdér jobbet</button>`}</div>`}
     <h3 style="font-size:20px;margin-top:24px">Hvem skriver?</h3>${a.match?.skriv_grund ? `<p class="s">${esc(a.match.skriv_grund)}</p>` : ""}
     <div class="veje"><button data-way="selv" aria-pressed="${way === "selv"}"><b>Drømmejob: jeg skriver selv</b><span>Klokken coacher, stiller spørgsmål og giver ærlig feedback.</span></button><button data-way="ai" aria-pressed="${way === "ai"}"><b>Klokken laver et udkast</b><span>Du retter til og sender selv.</span></button></div>
     ${way === "selv" ? `<div class="box">${b.coach ? thinking("Finder de gode spørgsmål") : a.coach ? `<h3 style="margin-top:0">Svar på dem for dig selv</h3>${list(a.coach.sporgsmaal)}<h3>Sådan kan den bygges</h3>${list(a.coach.disposition)}<h3>Det skal du svare på</h3>${list(a.coach.ord)}<h3>Undgå</h3><p>${esc(a.coach.undgaa)}</p>` : `<button data-do="coach" style="width:100%">Hjælp mig i gang</button>`}</div>` : ""}
@@ -313,7 +323,7 @@ async function think(id, key, fn) {
   try { setAi(id, await fn()); } catch (e) { toast(e.message); }
   busy[id][key] = false; if (cur === id) drawSheet(); render();
 }
-const doMatch = (id) => think(id, "match", async () => ({ match: (await ask("match", { job: slim(jobById(id)) })).result }));
+const doMatch = (id) => think(id, "match", async () => ({ match: { ...(await ask("match", { job: slim(jobById(id)) })).result, laest: true } }));
 const doCoach = () => { const id = cur; return think(id, "coach", async () => ({ coach: (await ask("coach", { job: slim(jobById(id)) })).result })); };
 const doFeedback = () => { const id = cur, draft = ai[id]?.draft || ""; if (draft.trim().length < 80) return toast("Skriv lidt mere først, så læser jeg den"); return think(id, "feedback", async () => ({ feedback: (await ask("feedback", { job: slim(jobById(id)), draft })).result })); };
 function doDraft(wish) {
@@ -324,7 +334,7 @@ function doDraft(wish) {
 // Agenten læser selv de nye job, når appen åbnes
 async function autopilot() {
   if (!aiOn() || !(me.erfaring || me.styrker)) return;
-  for (const j of data.jobs.filter((x) => wants(x) && !marks[x.id]?.skjult && !ai[x.id]?.match).slice(0, 4)) { $("#status").textContent = "Læser nye opslag for dig …"; await doMatch(j.id); }
+  for (const j of data.jobs.filter((x) => wants(x) && !marks[x.id]?.skjult && x.laest && !matchOk(x)).slice(0, 4)) { $("#status").textContent = "Læser nye opslag for dig …"; await doMatch(j.id); }
   render();
 }
 

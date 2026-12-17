@@ -25,7 +25,7 @@ test("ansøgning bruger opslagets fulde tekst og profilen, som ikke gemmes", asy
 });
 test("dagligt loft", async () => {
   const m = await mock("{}"); await m.env.KV.put("ai:" + new Date().toISOString().slice(0, 10), "120");
-  assert.equal((await handleAi(m.env, { kode: "hemmelig", task: "match" })).status, 429); m.close();
+  assert.equal((await handleAi(m.env, { kode: "hemmelig", task: "coach" })).status, 429); m.close();
 });
 test("coach skriver ikke for hende, og ukendt opgave afvises", () => { assert.match(buildPrompt("coach", {}, "").prompt, /Skriv den ikke for ansøgeren/); assert.equal(buildPrompt("x", {}, ""), null); });
 test("påmindelse om frist på gemt job – én gang, ikke om natten", async () => {
@@ -53,4 +53,14 @@ test("opsætning i appen: kode vælges én gang, nøgler tjekkes og lækker ikke
   assert.equal((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "abcd efgh ijkl mnop" }, { tryGmail: async () => { throw Error("Gmail afviste koden"); } })).status, 400);
   assert.ok((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "abcd efgh ijkl mnop" }, g)).data.mail); assert.ok(mailReady(await withConfig(env)));
   assert.equal((await handleAi(await withConfig(env), { kode: "familie1", task: "ping" })).status, 200); s.close();
+});
+
+test("Midtbyskolen: musik og naturfag søges, dansk er kun gerne", async () => {
+  const { laesFag } = await import("../src/ai.mjs"), { FAG, hoved, mine } = await import("../src/match.mjs"), { message } = await import("../src/agent.mjs");
+  const m = await mock(JSON.stringify({ hoved: ["Musik", "Biologi", "Opfundet"], gerne: ["Dansk", "Engelsk", "Musik"] })), r = await laesFag(m.env, "t", "x", FAG);
+  assert.deepEqual(r, { hoved: ["Musik", "Biologi"], gerne: ["Dansk", "Engelsk"] });
+  const p = { fag: ["Tysk", "Dansk"] }, j = { id: "1", title: "L", zip: "9700", ...r }; assert.deepEqual(hoved(p, j), []); assert.deepEqual(mine(p, j), ["Dansk"]);
+  assert.equal(message([j], p)[0].title, "Nyt lærerjob, gerne dansk 🔔");
+  assert.equal(message([j, { ...j, id: "2", hoved: ["Tysk"], gerne: [] }], p)[0].title, "Nyt job med tysk 🔔", "tysk først");
+  assert.equal((await handleAi(m.env, { kode: "hemmelig", task: "match", job: { id: "jn1" } })).status, 409, "gætter ikke uden tekst"); m.close();
 });

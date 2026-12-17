@@ -1,5 +1,6 @@
 // Selve agenten: hent → vurdér → gem → ring.
-import { mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
+import { laesFag } from "./ai.mjs";
+import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
@@ -11,7 +12,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, fag: jobFag(j), sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, fag: jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -83,6 +84,11 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
       if (j.teacher) await env.KV.put("text:" + j.id, (d?.text || j.teaser || "").slice(0, 9000), { expirationTtl: 150 * 86400 }); // til AI'en
       delete j.teaser; delete j.full;
     }
+    let m = 0;
+    for (const j of Object.values(state.jobs)) {
+      if (!env.GEMINI_API_KEY || !j.teacher || !j.txt || j.hoved || (j.fagFejl || 0) >= 3 || m++ >= 8) continue;
+      try { Object.assign(j, await laesFag(env, j.title, (await env.KV.get("text:" + j.id)) || "", FAG)); } catch (e) { console.error("fag", j.id, e); j.fagFejl = (j.fagFejl || 0) + 1; }
+    }
   } finally { if (browser) await browser.close().catch(() => {}); }
 
   for (const j of Object.values(state.jobs)) {
@@ -104,12 +110,12 @@ export function message(jobs, prefs = {}) {
   jobs = [...jobs].sort((a, b) => rank(prefs, a) - rank(prefs, b));
   if (jobs.length > 3) return [{ title: `${jobs.length} nye lærerjob 🔔`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
   return jobs.map((j) => ({
-    title: mine(prefs, j).length ? `Nyt job med ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
+    title: hoved(prefs, j).length ? `Nyt job med ${list(hoved(prefs, j))} 🔔` : mine(prefs, j).length ? `Nyt lærerjob, gerne ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
     body: [j.title, [j.employer, ZIPS[j.zip]].filter(Boolean).join(", "), j.deadline ? `Frist ${+j.deadline.slice(8)}/${+j.deadline.slice(5, 7)}` : ""].filter(Boolean).join("\n").slice(0, 400),
     tag: j.id.slice(0, 60), url: `./#job=${encodeURIComponent(j.id)}`, actions: [{ action: "skriv", title: "Lav udkast" }, { action: "se", title: "Se jobbet" }], ids: [j.id],
   }));
 }
-const rank = (p, j) => { const i = (p.fag || []).findIndex((f) => jobFag(j).includes(f)); return i < 0 ? 99 : i; };
+const rank = (p, j) => { const i = (p.fag || []).indexOf(hoved(p, j)[0]), g = (p.fag || []).indexOf(mine(p, j)[0]); return i >= 0 ? i : g >= 0 ? 50 + g : 99; };
 const list = (a) => { const l = a.map((s) => s.toLowerCase()); return l.length > 1 ? l.slice(0, -1).join(", ") + " og " + l.at(-1) : l[0]; };
 
 async function ring(env, jobs, push, downs, now) {
