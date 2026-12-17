@@ -4,6 +4,7 @@ import { strip, decode } from "./sources.mjs";
 
 const AREA = "Hjørring, Hirtshals, Vrå, Sindal, Bindslev, Tårs, Løkken, Brønderslev, Frederikshavn, Sæby, Østervrå og Jerslev";
 const MISSIONS = [
+  "alle slags skoler i Vendsyssel, hvor der skal undervises i TYSK (tysklærer, lærer til tysk, tysk og engelsk osv.) – det vigtigste fag, så søg ekstra grundigt",
   "folkeskoler i Hjørring Kommune (bl.a. Hjørring Sydøstskole, Hjørring Nordvestskole, Hjørringskolen, Skolecenter Hirtshals, Sindal Skolecenter, Løkken-Vrå Skole og Tårs Skole), også barselsvikariater og årsvikariater",
   "friskoler, privatskoler, realskoler, efterskoler og specialskoler i Vendsyssel – kig også på skolernes egne hjemmesider under job/ledige stillinger",
   "undervisning af unge og voksne i Vendsyssel: VUC, FGU, sprogcentre, ungdomsskoler, erhvervsskoler og dansk for udlændinge",

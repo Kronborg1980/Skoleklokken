@@ -5,7 +5,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Telefonen kunne ikke gemme det"); } };
 
 /* ---------- Tilstand: alt personligt bor kun på telefonen ---------- */
-let prefs = load("prefs", { zips: ["9800"], other: false });
+let prefs = load("prefs", { zips: ["9800"] });
 let marks = load("marks", {});      // id → {status, skriv, skjult, job}
 let ai = load("ai", {});            // id → {match, coach, feedback, draft, tone}
 let own = load("own", []);          // job hun selv har lagt ind + uopfordrede
@@ -41,7 +41,8 @@ async function ask(task, extra = {}) {
 }
 const slim = (j) => ({ id: j.id, title: j.title, employer: j.employer, town: j.town, deadline: j.deadline, text: j.text, uop: j.uop });
 const jobById = (id) => data.jobs.find((j) => j.id === id) || own.find((j) => j.id === id) || marks[id]?.job;
-const wants = (j) => (j.zip ? prefs.zips.includes(j.zip) : prefs.zips.includes("9800")) && (j.level !== "andre" || prefs.other);
+const wants = (j) => prefs.zips.includes(j.zip || "9800"); // alle fag er med
+const tysk = (j) => (j.mine || []).includes("Tysk");
 const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 2 ? "lige nu" : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} t. siden` : `for ${Math.round(m / 1440)} dage siden`; };
 const M = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
 function left(d) { const n = new Date(); return Math.round((Date.parse(d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); }
@@ -77,9 +78,10 @@ function pushCard() {
 const VIEWS = {
   job() {
     const r = { top: 0, god: 1, andre: 2 }, n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
-    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => (n[ai[a.id]?.match?.niveau] ?? 1.5) - (n[ai[b.id]?.match?.niveau] ?? 1.5) || r[a.level] - r[b.level] || (a.deadline || "9").localeCompare(b.deadline || "9"));
+    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => tysk(b) - tysk(a) || (n[ai[a.id]?.match?.niveau] ?? 1.5) - (n[ai[b.id]?.match?.niveau] ?? 1.5) || r[a.level] - r[b.level] || (a.deadline || "9").localeCompare(b.deadline || "9"));
     const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
-    const near = {}; for (const j of data.jobs) if (j.zip && !prefs.zips.includes(j.zip) && j.level !== "andre" && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
+    const near = {}; for (const j of data.jobs) if (j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
+    for (const z in near) near[z].sort((a, b) => tysk(b) - tysk(a));
     const nz = Object.keys(near), nn = nz.reduce((s, z) => s + near[z].length, 0);
     const nearCard = nn ? `<div class="card glass led"><h2>${nn === 1 ? "1 job" : nn + " job"} lige i nærheden</h2><p class="s">${esc(nz.map((z) => data.zips[z]).join(", "))}: ${esc(near[nz[0]][0].title)}${nn > 1 ? " m.fl." : ""}</p><button class="main" data-near="${nz.join(",")}">Vis og hold øje der også</button></div>` : "";
     return pushCard() + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
@@ -111,8 +113,7 @@ const VIEWS = {
       <div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>
       ${f("telefon", "Telefon", "")}${f("email", "Mail", "")}${f("adresse", "Adresse", "")}</div>
     ${mailCard()}
-    <div class="card glass"><h2>Hvor må jobbet ligge?</h2><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div>
-      <label class="sw"><span>Vis også lærerjob, der kun nævner andre fag</span><input type="checkbox" id="other" ${prefs.other ? "checked" : ""}></label></div>
+    <div class="card glass"><h2>Hvor må jobbet ligge?</h2><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>
     <div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>
     <div class="card glass"><h2>Her leder jeg</h2><ul class="kilder">${Object.entries(names).filter(([k]) => k !== "kommune" || data.sources.kommune).map(([k, n]) => { const s = data.sources[k]; return `<li class="${!s?.triedAt ? "nej" : s.failSince ? "fejl" : ""}"><span>${n}</span><span>${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses nu" : ago(s.okAt)}</span></li>`; }).join("")}</ul></div>${pushCard()}`;
   },
@@ -348,7 +349,7 @@ document.addEventListener("input", (e) => {
   if (t.dataset.me) { me[t.dataset.me] = t.value; save("me", me); }
   if (t.id === "draft") setAi(cur, { draft: t.value });
 });
-document.addEventListener("change", (e) => { if (e.target.id === "other") { prefs.other = e.target.checked; save("prefs", prefs); sync(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
+document.addEventListener("change", (e) => { if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); });
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });

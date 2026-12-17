@@ -32,7 +32,7 @@ test("udløbet telefon fjernes", async () => {
   const x = await setup(); await x.env.KV.put("sub:a", sub()); world.kommune.push(teacherK(5)); x.set("expired");
   await x.run("2026-12-17T10:00:00Z"); assert.equal(x.env.KV.m.has("sub:a"), false); x.s.close();
 });
-test("andre fag og andre byer kun når de er valgt", async () => {
+test("alle fag er med, andre byer kun når de er valgt", async () => {
   const x = await setup(); await x.env.KV.put("sub:a", sub()); await x.env.KV.put("sub:b", sub(["9850"], true));
   world.kommune.push(teacherK(6, { title: "Lærer til naturfag", text: "Du har linjefag i fysik/kemi. Arbejdssted: Skolen, 9850 Hirtshals" }));
   await x.run("2026-12-17T10:00:00Z"); assert.equal(x.sent.length, 1); x.s.close();
@@ -60,8 +60,8 @@ test("Jobnet i rigtig browser: bladrer, finder jobbet, læser opslaget", { skip:
   let st = await x.run("2026-12-17T10:00:00Z", {});
   assert.equal(st.sources.jobnet.error, null); assert.equal(st.sources.jobnet.count, 36);
   const j = Object.values(st.jobs).filter((x) => x.zip === "9800"); assert.equal(j.length, 1); assert.equal(x.sent.length, 1);
-  assert.deepEqual([j[0].mine, j[0].deadline, j[0].zip, j[0].employer], [["Engelsk", "Tysk"], "2027-01-15", "9800", "Vestbyens Friskole"]);
-  assert.equal(x.sent[0].title, "Nyt job med engelsk og tysk 🔔");
+  assert.deepEqual([j[0].mine, j[0].deadline, j[0].zip, j[0].employer], [["Tysk", "Engelsk"], "2027-01-15", "9800", "Vestbyens Friskole"]);
+  assert.equal(x.sent[0].title, "Nyt job med tysk og engelsk 🔔");
   const n = world.hits.length; await x.run("2026-12-17T10:30:00Z", {}); assert.ok(!world.hits.slice(n).some((h) => h.startsWith("/find-job")), "venter 2 timer");
   world.down.add("jobnet"); st = await x.run("2026-12-17T12:30:00Z", {}); assert.ok(st.sources.jobnet.failSince); x.s.close();
 });

@@ -8,7 +8,7 @@ const JOBNET_EVERY = 115 * 60e3; // hver 2. time, så den gratis browser-kvote r
 const MAX_DETAILS = 8;
 const DOWN_ALERT_H = 24;
 export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet", deep: "dybdesøgningen" };
-const MAIN_Q = ["lærer", "underviser"], EXTRA_Q = ["skole", "tysk", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
+const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
 export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, mine: j.mine, other: j.other, level: j.level, sure: j.sure, source: SOURCE_NAMES[j.source] });

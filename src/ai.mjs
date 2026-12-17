@@ -18,7 +18,7 @@ export function buildPrompt(task, b, text) {
   switch (task) {
     case "cv": return { json: true, prompt: `Læs CV'et og træk oplysninger ud til en profil for en lærer. Medtag IKKE CPR-nummer, adresse, telefon, mail, alder, helbred eller familieforhold. Find ikke på noget; brug tom tekst, hvis det ikke står der.
 Svar kun med JSON: {"navn":"","uddannelse":"uddannelse og linjefag","erfaring":"skoler, årstal, klassetrin og opgaver, én pr. linje","styrker":"konkrete styrker, der kan ses af CV'et"}\n${b.text ? `<cv>\n${cut(b.text, 15000)}\n</cv>` : ""}` };
-    case "match": return { json: true, prompt: base + `Vurdér ærligt, hvor godt jobbet passer til profilen.
+    case "match": return { json: true, prompt: base + `Vurdér ærligt, hvor godt jobbet passer til profilen. Er tysk blandt hendes fag, er det særligt vigtigt for hende: fremhæv, om der er tysk i jobbet, og hvis det ikke nævnes, så foreslå, at hun spørger. Et job med andre fag kan stadig være godt.
 Svar kun med JSON: {"niveau":"stærkt"|"godt"|"måske"|"svagt","kort":"én sætning til hende om hvorfor","plus":["højst 3 konkrete grunde"],"minus":["højst 3 ting, hun mangler eller skal spørge om"],"vinkel":"den ene historie eller styrke, ansøgningen bør bygges på","skriv":"selv"|"ai","skriv_grund":"kort: bør hun selv skrive den, fordi jobbet er særligt interessant, eller er et udkast fint"}` };
     case "ansogning": return { prompt: base + `Skriv ${b.job?.uop ? "en uopfordret ansøgning" : "en ansøgning"} i hendes navn. Tone: ${TONES[b.tone] || TONES.varm}. Højst 320 ord.
 - Start med en overskrift, derefter en åbning, der handler om skolens elever eller opgave – ikke "jeg søger hermed".

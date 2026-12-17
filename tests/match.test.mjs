@@ -11,10 +11,10 @@ test("titel uden ordet lærer afgøres af teksten", () => {
   const j = { title: "Ny kollega til udskolingen på Hjørring Sydøstskole", employer: "Hjørring Kommune" };
   assert.ok(isCandidate(j)); assert.ok(!isTeacherTitle(j.title));
   const c = classify(j, "Vi søger en kollega med linjefag i engelsk og tysk.");
-  assert.deepEqual([c.teacher, c.mine, c.level], [true, ["Engelsk", "Tysk"], "top"]);
+  assert.deepEqual([c.teacher, c.mine, c.level], [true, ["Tysk", "Engelsk"], "top"]);
 });
 test("fag findes", () => {
-  assert.deepEqual(classify({ title: "Lærer" }, "dansk, tysk, madkundskab, historie").mine, ["Dansk", "Tysk"]);
+  assert.deepEqual(classify({ title: "Lærer" }, "dansk, tysk, madkundskab, historie").mine, ["Tysk", "Dansk"]);
   assert.equal(classify({ title: "Lærer" }, "fysik/kemi, naturfag og matematik").level, "andre");
   assert.equal(classify({ title: "Lærer til mellemtrin" }, "Du møder eleverne med nærvær").level, "god");
   assert.deepEqual(classify({ title: "Lærer" }, "medlem af Dansk Friskoleforening, dansk kørekort og Tyskland").mine, []);
@@ -33,7 +33,7 @@ test("datoer", () => {
 test("postnumre og valg", () => {
   assert.equal(zipFromTown("Hjørring"), "9800"); assert.equal(zipFromTown("Snedsted"), null);
   const p = cleanPrefs({ zips: ["9800", "1234"] });
-  assert.deepEqual(p, { zips: ["9800"], other: false });
+  assert.deepEqual(p, { zips: ["9800"] });
   assert.ok(wants(p, { zip: "9800", level: "top" })); assert.ok(wants(p, { zip: null, level: "god" }));
-  assert.ok(!wants(p, { zip: "9850", level: "top" })); assert.ok(!wants(p, { zip: "9800", level: "andre" })); assert.ok(!wants(p, { zip: "andet", level: "top" }));
+  assert.ok(!wants(p, { zip: "9850", level: "top" })); assert.ok(wants(p, { zip: "9800", level: "andre" }), "alle fag er med"); assert.ok(!wants(p, { zip: "andet", level: "top" }));
 });

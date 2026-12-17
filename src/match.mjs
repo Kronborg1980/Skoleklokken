@@ -9,9 +9,9 @@ const TEACHING_TEXT = /læreruddann|uddannet (folkeskole)?lærer|linjefag|underv
 const DANSK_NOT = "(?!\\s+(friskole|kørekort|industri|statsborger|pas|overenskomst|lovgivning|sprog))";
 const S = (name, re, mine = false) => ({ name, re: new RegExp(`(^|[^${L}])(${re})`, "i"), mine });
 export const SUBJECTS = [
+  S("Tysk", "tysk(?!land)", true), // vigtigst, derfor først
   S("Dansk", `dansk(?=lærer|undervis|faget|fag(?![${L}]))|dansk(?![${L}])${DANSK_NOT}`, true),
   S("Engelsk", "engelsk", true),
-  S("Tysk", "tysk(?!land)", true),
   S("Matematik", "matematik"), S("Fysik/kemi", "fysik|kemi(?![a-zæøå])"), S("Biologi", "biologi"),
   S("Natur/teknologi", "natur/|naturfag|natur og teknologi|natur-"), S("Geografi", "geografi"), S("Historie", "historie(?![a-zæøå])"),
   S("Samfundsfag", "samfundsfag"), S("Kristendom", "kristendom"), S("Idræt", "idræt"), S("Musik", "musik"),
@@ -44,10 +44,10 @@ export function zipFromTown(town) {
 
 export function cleanPrefs(p = {}) {
   const zips = Array.isArray(p.zips) ? p.zips.map(String).filter((z) => ZIPS[z]) : [];
-  return { zips: zips.length ? [...new Set(zips)] : ["9800"], other: !!p.other };
+  return { zips: zips.length ? [...new Set(zips)] : ["9800"] };
 }
 export function wants(prefs, job) {
-  return (job.zip ? prefs.zips.includes(job.zip) : prefs.zips.includes("9800")) && (job.level !== "andre" || prefs.other);
+  return prefs.zips.includes(job.zip || "9800"); // alle fag er med
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
