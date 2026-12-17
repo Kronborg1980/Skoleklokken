@@ -98,13 +98,20 @@ function pushCard() {
 /* ---------- Konto ---------- */
 const FAG = ["Tysk", "Dansk", "Engelsk", "Matematik", "Fysik/kemi", "Biologi", "Natur/teknologi", "Geografi", "Historie", "Samfundsfag", "Kristendom", "Idræt", "Musik", "Billedkunst", "Håndværk/design", "Madkundskab", "Fransk"];
 let brugere = null, inviterede = [], loginToken = "";
+const kopi = (t, v) => `<div class="kopi"><span><small>${esc(t)}</small>${esc(v)}</span><button data-kopi="${esc(v)}" aria-label="Kopiér ${esc(t)}">Kopiér</button></div>`;
 function kontoCard() {
   if (!konto) return data.login ? `<div class="card glass led"><h2>Din egen profil</h2><p class="s">Log ind, så følger dine job, ansøgninger og fag med på alle dine enheder. Andre brugere kan ikke se dem i appen.</p>${googleKnap()}</div>` : `<div class="card glass"><h2>Login er ikke sat op</h2><p class="s">Den, der passer appen, skal sætte et klient-id ind under Kode og nøgler. Indtil da gemmes alt kun på telefonen.</p>${!data.kodeSat || kode ? `<button class="main" data-side="nogler">Sæt login op</button>` : ""}</div>`;
   return `<div class="card glass"><h2>${esc(konto.name || "Din konto")}</h2><p class="s">${esc(konto.email)}</p><p class="s" style="margin-top:8px">Profil, billede og ansøgninger gemmes på din konto i appens database. Den, der passer appen, har adgang til databasen. <a href="privatliv.html" style="color:var(--gold)">Læs om privatliv</a></p><button style="width:100%;margin-top:14px" data-do="logud">Log ud</button><button class="plain" style="width:100%;margin-top:6px;color:var(--bad)" data-do="sletKonto">Slet min konto og alle data</button></div>
     ${konto.admin ? `<div class="card glass"><h2>Brugere</h2><p class="s">Skriv en mail, så kan personen logge ind uden kode.</p>
       <label class="f">Inviter med Gmail<input id="invMail" type="email" inputmode="email" autocomplete="off" style="margin-top:6px"></label><button class="main" style="margin-top:12px" data-do="inviterMail">Inviter</button>
-      ${brugere ? `<ul class="brugere">${brugere.map((u) => `<li><span><b>${esc(u.name || u.email)}</b><small>${esc(u.email)}</small></span>${u.id === konto.sub ? "<small>dig</small>" : `<button data-fjern="${esc(u.id)}">Fjern</button>`}</li>`).join("")}${inviterede.filter((m) => !brugere.some((u) => u.email.toLowerCase() === m)).map((m) => `<li><span><b>${esc(m)}</b><small>Inviteret, ikke logget ind endnu</small></span><button data-afinv="${esc(m)}">Fjern</button></li>`).join("")}</ul>` : `<button style="width:100%;margin-top:10px" data-do="visBrugere">Vis brugere</button>`}
-      <details class="hjaelp"><summary>Skal jeg også gøre noget hos Google?</summary><p class="s">Ja, så længe appen står som “Testing” hos Google: tilføj den samme mail under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience → Test users</a>. Udgiver du appen hos Google, er det nok at invitere her.</p></details></div>` : ""}`;
+      ${brugere ? `<ul class="brugere">${brugere.map((u) => `<li><span><b>${esc(u.name || u.email)}</b><small>${esc(u.email)}</small></span>${u.id === konto.sub ? "<small>dig</small>" : `<button data-fjern="${esc(u.id)}">Fjern</button>`}</li>`).join("")}${inviterede.filter((m) => !brugere.some((u) => u.email.toLowerCase() === m)).map((m) => `<li><span><b>${esc(m)}</b><small>Inviteret, ikke logget ind endnu</small></span><button data-afinv="${esc(m)}">Fjern</button></li>`).join("")}</ul>` : `<button style="width:100%;margin-top:10px" data-do="visBrugere">Vis brugere</button>`}</div>
+    <div class="card glass"><h2>Genveje til invitation</h2>
+      <h3>1. Send linket til appen</h3>${kopi("Link til appen", location.origin + "/")}${navigator.share ? `<button style="width:100%;margin-top:8px" data-do="delApp">Del linket</button>` : ""}
+      <h3>2. Tilføj mailen hos Google</h3><p class="s">Tryk Add users under Test users, og indsæt den samme mail. Springes over, når appen er udgivet.</p>${inviterede.length ? kopi("Senest inviteret", inviterede.at(-1)) : ""}<a class="btn" style="width:100%;margin-top:8px" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Åbn Googles testbrugere</a></div>
+    <div class="card glass"><details id="udgiv"><summary><h2>Udgiv appen hos Google</h2></summary><p class="s" style="margin-top:8px">Gør det én gang, så slipper du for Googles liste.</p>
+      <a class="btn" style="width:100%;margin-top:12px" href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener">1. Åbn Branding</a><p class="s" style="margin-top:12px">2. Kopiér disse tre ind, og gem:</p>
+      ${kopi("Application home page", location.origin + "/")}${kopi("Privacy policy link", location.origin + "/privatliv")}${kopi("Authorized domain", location.hostname.split(".").slice(-3).join("."))}
+      <a class="btn" style="width:100%;margin-top:12px" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">3. Åbn Audience, og tryk Publish app</a></details></div>` : ""}`;
 }
 function nulstil() { henter = true; for (const k in STD) { localStorage.removeItem(k); SET[k](STD[k]()); } stamps = {}; dirty = new Set(); for (const k of ["t", "dirty", "visit"]) localStorage.removeItem(k); henter = false; indlaes(); }
 function modtag(srv, tider) { // serverens nyere felter ind på telefonen
@@ -275,9 +282,10 @@ function render() {
   hilsen();
   const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv,#invMail") && $("#view").contains(document.activeElement);
   if (!keep) {
-    const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "sCid", "invMail", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open;
+    const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "sCid", "invMail", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open, udg = $("#udgiv")?.open; // bliver åben, når man kommer tilbage fra Google
     $("#view").innerHTML = VIEWS[view]();
     for (const i in ud) if ($("#" + i) && !gemt) $("#" + i).value = ud[i];
+    if (udg && $("#udgiv")) $("#udgiv").open = true;
     if (aaben && $("#opsaet") && !gemt) $("#opsaet").open = true;
   }
   document.querySelectorAll("#nav button").forEach((b) => b.dataset.go === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
@@ -451,6 +459,7 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 const DO = {
   inviter: () => { const k = $("#inv").value.trim(); k ? faerdigLogin(k) : toast("Skriv koden"); },
   visBrugere: async () => { try { const r = await call("/api/users", {}); brugere = r.users; inviterede = r.inviter; render(); } catch (e) { toast(e.message); } },
+  delApp: () => navigator.share({ title: "Skoleklokken", text: "Du er inviteret til Skoleklokken. Åbn linket, og log ind med Google:", url: location.origin + "/" }).catch(() => {}),
   inviterMail: async () => {
     const m = $("#invMail").value.trim(); if (!m) return toast("Skriv en mail");
     try { inviterede = (await call("/api/users/invite", { email: m })).inviter; brugere ||= (await call("/api/users", {})).users; $("#invMail").value = ""; document.activeElement?.blur?.(); render(); toast(`${m} er inviteret`); if (navigator.share) navigator.share({ title: "Skoleklokken", text: "Du er inviteret til Skoleklokken. Åbn linket, og log ind med Google:", url: location.origin }).catch(() => {}); } catch (e) { toast(e.message); }
@@ -485,6 +494,7 @@ document.addEventListener("click", (e) => {
   if (d.mode) { mode = d.mode; return render(); }
   if (d.fag) { prefs.fag = prefs.fag.includes(d.fag) ? prefs.fag.filter((x) => x !== d.fag) : [...prefs.fag, d.fag]; save("prefs", prefs); sync(); return render(); }
   if (d.fjern) { const u = brugere.find((x) => x.id === d.fjern); if (confirm(`Fjern ${u?.email} og alle personens data?`)) call("/api/users/delete", { id: d.fjern }).then(() => { brugere = brugere.filter((x) => x.id !== d.fjern); render(); toast("Brugeren er fjernet"); }).catch((x) => toast(x.message)); return; }
+  if (d.kopi) { navigator.clipboard.writeText(d.kopi).then(() => { b.textContent = "Kopieret ✓"; setTimeout(() => (b.textContent = "Kopiér"), 2000); }).catch(() => toast("Hold fingeren på teksten for at kopiere")); return; }
   if (d.afinv) { call("/api/users/uninvite", { email: d.afinv }).then((r) => { inviterede = r.inviter; render(); toast("Invitationen er fjernet"); }).catch((x) => toast(x.message)); return; }
   if (d.mm) { mail.mode = d.mm; save("mail", mail); if (mail.on) { sync(); toast("Gemt"); } return render(); }
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
