@@ -7,6 +7,7 @@ import { handleAi, aiReady, checkKode } from "./ai.mjs";
 import { mailReady, validMail, saveMail, stopMail, stopByToken, smtpSend } from "./mail.mjs";
 import { loginReady, startLogin, handleLogin, session } from "./login.mjs";
 import { withConfig, setup, kodeSat } from "./setup.mjs";
+import { adrKlar, findAdresse, koer } from "./adr.mjs";
 import { connect } from "cloudflare:sockets";
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
@@ -32,7 +33,7 @@ const deps = (env) => ({
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, fund: k === "deep" ? v.count : undefined, info: v.info, laesefejl: v.laesefejl || undefined, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env) });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, fund: k === "deep" ? v.count : undefined, info: v.info, laesefejl: v.laesefejl || undefined, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env), adr: adrKlar(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
   if (req.method === "GET" && path === "/api/login") return loginReady(env) ? startLogin(env, req) : json({ error: "Google-login er ikke sat op endnu" }, 503);
@@ -67,6 +68,14 @@ async function api(req, env, path) {
     const p = cleanPrefs({ ...body.prefs, mode: "bred" }), b = (await env.KV.get("bred", "json")) || { jobs: {} };
     const alle = Object.values(b.jobs), jobs = alle.filter((j) => wants(p, j)).sort((x, y) => y.firstSeen.localeCompare(x.firstSeen) || (x.krav === "nej" ? 0 : 1) - (y.krav === "nej" ? 0 : 1));
     return json({ jobs: jobs.slice(0, 150).map(cleanJob), total: jobs.length, ialt: alle.length, dyb: (await env.KV.get("dyb:" + (body.bruger || "kode"), "json")) || null });
+  }
+  if (path === "/api/adresse" || path === "/api/koer") { // hjemmeadressen sendes videre, men gemmes ikke her
+    if (!adrKlar(env)) return json({ error: "Adresser kræver en gratis nøgle. Den sættes ind under Kode og nøgler." }, 503);
+    const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
+    try {
+      if (path === "/api/adresse") { const q = String(body.q || "").trim(); return q.length < 4 ? json({ error: "Skriv vej, nummer og by" }, 400) : json({ fund: await findAdresse(env, q) }); }
+      const r = await koer(env, body.fra, body.til); return r ? json({ veje: r }) : json({ error: "Ugyldig placering" }, 400);
+    } catch (e) { return json({ error: e.message }, 503); }
   }
   if (path === "/api/laes") {
     const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);

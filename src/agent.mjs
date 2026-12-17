@@ -3,6 +3,7 @@ import { nytBred } from "./bred.mjs";
 import { laesKrav, laesFag } from "./ai.mjs";
 import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS, isTeacherTitle } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
+import { adrKlar, adresseI, stedPos } from "./adr.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
 
@@ -13,7 +14,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, adr: j.adr || undefined, pos: j.pos || undefined, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -82,7 +83,7 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
       if (n >= MAX_DETAILS) continue;
       if (j.done && j.teacher && !j.txt && (j.source !== "jobnet" || (j.readable && page))) { // fundet før AI'en kom til: hent teksten nu
         n++;
-        try { await env.KV.put("text:" + j.id, (await fetchDetail(env, j, page, now)).text.slice(0, 9000), { expirationTtl: 150 * 86400 }); j.txt = 1; } catch (e) { console.error("tekst", j.id, e); jn.laesefejl = String(e.message || e).slice(0, 120); }
+        try { const d = await fetchDetail(env, j, page, now); await env.KV.put("text:" + j.id, d.text.slice(0, 9000), { expirationTtl: 150 * 86400 }); j.txt = 1; if (d.adr) j.adr = d.adr; } catch (e) { console.error("tekst", j.id, e); jn.laesefejl = String(e.message || e).slice(0, 120); }
       }
       if (j.done) continue;
       if (j.source === "jobnet" && j.readable && !page && j.tries < 2) continue; // venter på næste browser-tur
@@ -90,11 +91,18 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
       let d = null;
       try { d = await fetchDetail(env, j, page, now); } catch (e) { console.error("detalje", j.id, e); j.tries++; jn.laesefejl = String(e.message || e).slice(0, 120); }
       if (!d && j.tries < 2 && !(j.zip && isTeacherTitle(j.title))) continue; // et sikkert lærerjob vises med det samme og læses senere
+      if (d?.adr) j.adr = d.adr;
       if (d) { j.zip ||= ZIPS[d.zip] ? d.zip : d.zip ? "andet" : null; j.deadline = d.deadline || j.deadline; }
       Object.assign(j, classify(j, d?.text || ""), { done: true });
       if (j.teacher) j.txt = d ? 1 : 0;
       if (j.teacher) await env.KV.put("text:" + j.id, (d?.text || j.teaser || "").slice(0, 9000), { expirationTtl: 150 * 86400 }); // til AI'en
       delete j.teaser; delete j.full;
+    }
+    let a = 0;
+    for (const j of Object.values(state.jobs)) { // arbejdsstedets adresse og position, én gang pr. job
+      if (!j.teacher || !j.done || !j.txt || a >= 10) continue;
+      if (j.adr === undefined) { a++; j.adr = adresseI(await env.KV.get("text:" + j.id)); }
+      if (adrKlar(env) && j.adr && j.pos === undefined) { a++; try { j.pos = await stedPos(env, j.adr); } catch (e) { break; } }
     }
     let m = 0;
     for (const j of Object.values(state.jobs)) {
@@ -139,7 +147,7 @@ export async function opdaterBred(env, bred, found, iso) {
 export async function laesNu(env, id, openBrowser, now) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} }, bred = (await env.KV.get("bred", "json")) || { jobs: {} };
   const t = state.jobs[id], b = bred.jobs[id], j = t || b; if (!j) return { status: 404, data: { error: "Jobbet findes ikke længere" } };
-  let text = await env.KV.get("text:" + id);
+  let text = await env.KV.get("text:" + id), adr;
   if (!text || !j.txt) {
     if (j.source === "jobnet" && !j.readable) return { status: 409, data: { error: "Opslaget ligger på firmaets egen side. Åbn det, og brug “Indsæt et job selv”, hvis du vil have hjælp." } };
     const dk = "laes:" + now.toISOString().slice(0, 10), used = +(await env.KV.get(dk)) || 0;
@@ -147,12 +155,14 @@ export async function laesNu(env, id, openBrowser, now) {
     let browser = null;
     try {
       const page = j.source === "jobnet" ? await (browser = await openBrowser()).newPage() : null;
-      const d = await fetchDetail(env, j, page, now); text = d.text; if (!text) throw Error("tomt"); if (d.deadline) j.deadline = d.deadline;
+      const d = await fetchDetail(env, j, page, now); text = d.text; adr = d.adr; if (!text) throw Error("tomt"); if (d.deadline) j.deadline = d.deadline;
     } catch (e) { console.error("læs", id, e); return { status: 502, data: { error: "Opslaget kunne ikke læses lige nu. Prøv igen om lidt." } }; }
     finally { if (browser) await browser.close().catch(() => {}); }
     await env.KV.put("text:" + id, text.slice(0, 9000), { expirationTtl: 150 * 86400 });
   }
-  for (const x of [t, b]) if (x) x.txt = 1;
+  adr ||= j.adr || adresseI(text); let pos = j.pos;
+  if (adr && !pos && adrKlar(env)) pos = await stedPos(env, adr).catch(() => null);
+  for (const x of [t, b]) if (x) { x.txt = 1; x.adr = adr || ""; if (pos) x.pos = pos; }
   if (t && !t.hoved && env.GEMINI_API_KEY) try { Object.assign(t, await laesFag(env, t.title, text, FAG)); } catch (e) { console.error("fag", e); }
   if (t) await env.KV.put("state", JSON.stringify(state)); if (b) await env.KV.put("bred", JSON.stringify(bred));
   return { status: 200, data: { teacher: t ? cleanJob(t) : null, bred: b ? cleanJob(b) : null } };

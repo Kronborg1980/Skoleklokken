@@ -46,7 +46,7 @@ test("opsætning i appen: kode vælges én gang, nøgler tjekkes og lækker ikke
   const env = { KV: new KV(), AI_BASE: `http://localhost:${s.address().port}` }, g = { tryGmail: async () => {} }, key = "AIza" + "x".repeat(30);
   assert.equal((await setup(env, { kode: "kort" }, g)).status, 400); assert.equal(kodeSat(await withConfig(env)), false);
   status = 400; assert.equal((await setup(env, { kode: "familie1", gemini: key }, g)).status, 400); assert.equal(env.KV.m.has("cfg"), false); status = 200;
-  const r = await setup(env, { kode: "familie1", gemini: key }, g); assert.deepEqual(r.data, { ok: true, kodeSat: true, ai: true, mail: false, login: false });
+  const r = await setup(env, { kode: "familie1", gemini: key }, g); assert.deepEqual(r.data, { ok: true, kodeSat: true, ai: true, mail: false, login: false, adr: false });
   assert.ok(aiReady(await withConfig(env))); assert.ok(!env.KV.m.get("cfg").includes("familie1"));
   assert.equal((await setup(env, { kode: "fremmed1", gemini: key }, g)).status, 401, "andre kan ikke overtage");
   assert.equal((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "min normale kode" }, g)).status, 400);

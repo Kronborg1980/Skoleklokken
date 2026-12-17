@@ -82,10 +82,10 @@ const tjek = (j) => j.sure === false ? `<br>Fundet på nettet. Tjek selv, at det
 const POS = { 9800: [57.464, 9.982], 9850: [57.588, 9.959], 9760: [57.354, 9.942], 9870: [57.471, 10.203], 9881: [57.542, 10.199], 9830: [57.383, 10.117], 9480: [57.37, 9.715], 9700: [57.27, 9.941], 9740: [57.285, 10.092], 9750: [57.341, 10.238], 9300: [57.332, 10.523], 9900: [57.441, 10.537], 9310: [57.109, 10.022], 9320: [57.165, 10.146], 9330: [57.16, 10.293], 9340: [57.148, 10.402], 9352: [57.276, 10.361], 9382: [57.194, 9.951], 9440: [57.162, 9.73], 9460: [57.097, 9.523], 9490: [57.221, 9.676], 9492: [57.252, 9.584], 9493: [57.272, 9.7], 9970: [57.492, 10.496], 9981: [57.535, 10.417], 9982: [57.592, 10.408], 9990: [57.721, 10.584], 9380: [57.132, 9.959], 9381: [57.162, 9.957], 9400: [57.059, 9.923], 9430: [57.118, 9.857] };
 const langt = (a, b) => Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 60);
 const hjemPos = () => Array.isArray(prefs.hjem) ? prefs.hjem : POS[prefs.hjem] || null;
-const hjemNavn = () => Array.isArray(prefs.hjem) ? "din placering" : data.zips[prefs.hjem] || "";
+const hjemNavn = () => Array.isArray(prefs.hjem) ? prefs.hjemAdr || "din placering" : data.zips[prefs.hjem] || "";
 const kmTil = (z) => { const h = hjemPos(); return h && POS[z] ? Math.round(langt(h, POS[z])) : null; };
 // Uden valgt bopæl måles fra Hjørring, og det står der
-const afstand = (j) => { if (!POS[j.zip]) return ""; const h = hjemPos(), k = Math.round(langt(h || POS[9800], POS[j.zip])), fra = !h ? "Hjørring" : Array.isArray(prefs.hjem) ? "dig" : hjemNavn(); return `<span class="langt"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>${k < 2 ? `I ${esc(data.zips[j.zip] || "nærheden")}` : `Ca.\u00a0${k}\u00a0km fra ${esc(fra)}`}</span>`; };
+const afstand = (j) => { if (!POS[j.zip]) return ""; const h = hjemPos(), k = Math.round(langt(h || POS[9800], j.pos || POS[j.zip])), fra = !h ? "Hjørring" : Array.isArray(prefs.hjem) ? "dig" : hjemNavn(), v = h && vejMemo()[vejNoegle(j)]; return `<span class="langt"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>${v && v[0] >= 1 ? `${String(v[0] < 10 ? v[0] : Math.round(v[0])).replace(".", ",")}\u00a0km i bil · ${v[1]}\u00a0min` : k < 2 ? `I ${esc(data.zips[j.zip] || "nærheden")}` : `Ca.\u00a0${k}\u00a0km fra ${esc(fra)}`}</span>`; };
 // Alle byer inden for radius. Den nærmeste er altid med, så listen aldrig er tom.
 const inden = (km) => { const z = Object.keys(data.zips).filter((x) => POS[x]).sort((a, b) => langt(hjemPos(), POS[a]) - langt(hjemPos(), POS[b])); return z.filter((x, i) => !i || langt(hjemPos(), POS[x]) <= km); };
 const xy = (p) => [(p[1] - 9.42) * 60, (57.77 - p[0]) * 111.2].map((n) => n.toFixed(1));
@@ -96,8 +96,25 @@ function radar() { // 1 enhed = 1 km
 }
 const radiusTekst = () => `${prefs.zips.length} ${prefs.zips.length === 1 ? "by" : "byer"} er med`;
 const nytOmraade = () => { prefs.byOk = true; if (bred()) return nySoegning(); save("prefs", prefs); sync(); render(); };
-const saetHjem = (h) => { prefs.hjem = h; prefs.km ||= 20; prefs.zips = inden(prefs.km); nytOmraade(); };
-const where = (j) => [j.employer, j.town ? `${j.zip || ""} ${j.town}`.trim() : ""].filter(Boolean).join(" · ");
+const saetHjem = (h, navn = "") => { prefs.hjem = h; prefs.hjemAdr = navn; fund = null; prefs.km ||= 20; prefs.zips = inden(prefs.km); nytOmraade(); hentVeje(); };
+let fund = null, vejTravl = false; // adresseforslag
+// Rigtig køreafstand hentes én gang pr. sted og huskes på telefonen
+const vejHjem = () => JSON.stringify(hjemPos());
+const vejMemo = () => { const v = load("veje", {}); return v.h === vejHjem() ? v.v : {}; };
+const vejNoegle = (j) => j.pos ? j.pos.join() : j.zip;
+async function hentVeje() {
+  if (!data.adr || !adgang() || !hjemPos() || vejTravl) return;
+  const memo = vejMemo(), h = vejHjem(), til = new Map();
+  for (const j of data.jobs) { const k = vejNoegle(j), p = j.pos || POS[j.zip]; if (p && !(k in memo)) til.set(k, p); }
+  const del = [...til].slice(0, 100); if (!del.length) return;
+  vejTravl = true;
+  try {
+    const r = await call("/api/koer", { kode, fra: hjemPos(), til: del.map((x) => x[1]) });
+    if (h === vejHjem()) { del.forEach(([k], i) => (memo[k] = r.veje[i])); localStorage.setItem("veje", JSON.stringify({ h, v: memo })); if (document.activeElement?.tagName !== "INPUT") render(); if (cur) drawSheet(); }
+  } catch { /* luftlinjen vises i stedet */ }
+  vejTravl = false;
+}
+const where = (j) => [j.employer, j.adr ? j.adr : j.town ? `${j.zip || ""} ${j.town}`.trim() : ""].filter(Boolean).join(" · ");
 const list = (a) => `<ul>${(Array.isArray(a) ? a : []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const thinking = (t) => `<div class="think"><i></i><i></i><i></i>${esc(t)}</div>`;
 
@@ -192,8 +209,8 @@ const SIDER = {
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
       ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", bred() ? "Kurser og beviser tæller også. Har du ingen, så lad det stå tomt" : "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", bred() ? "Hvor har du arbejdet, og hvad lavede du? Frivilligt arbejde og pasning tæller med" : "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", bred() ? "Fx timer, dag eller aften, afstand" : "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
   ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
-  byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2><select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>Min placering</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
-    ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Målt i lige linje til byens midte. Køreturen er lidt længere.</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
+  byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2>${data.adr && adgang() ? `<div class="skriv" style="margin-top:12px"><input id="adrInp" autocomplete="street-address" placeholder="Vej 12, 9800 Hjørring" aria-label="Din adresse" value="${esc(prefs.hjemAdr || "")}"><button data-do="findAdr" style="width:72px">Find</button></div>${fund ? (fund.length ? `<div class="forslag" style="margin-top:10px">${fund.map((f, i) => `<button data-adr="${i}">${esc(f.navn)}</button>`).join("")}</div>` : `<p class="s">Jeg fandt ikke adressen. Tjek stavningen, og skriv postnummer med.</p>`) : ""}<p class="s" style="margin-top:12px">Eller vælg bare din by:</p>` : konto?.admin ? `<button class="ops" style="width:100%;margin-top:12px;text-align:left" data-side="nogler"><span><b>Brug din rigtige adresse</b><small>Kræver en gratis nøgle. Tryk her.</small></span></button>` : ""}<select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>${esc(prefs.hjemAdr || "Min placering")}</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
+    ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Cirklen er i lige linje til byens midte.${data.adr ? " På hvert job står afstanden i bil. Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : " Køreturen er lidt længere."}</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
     <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
   led: ["LED-farver", () => `<div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
@@ -296,14 +313,15 @@ function setupCard() {
     <label class="f">Gmail ${ok(data.mail)}<small>Adressen, der sendes job fra. Kan vente.</small><input id="sUser" type="email" autocomplete="off"></label>
     <label class="f">App-adgangskode<small>16 bogstaver fra <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>. Ikke din normale kode.</small><input id="sPass" type="password" autocomplete="off"></label>
     <label class="f">Google-login, klient-id ${ok(data.login)}<small>Så kan flere logge ind med hver sin profil. <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Åbn Google Cloud</a>, vælg Opret → OAuth-klient-id → Webapplikation, og sæt denne adresse ind som godkendt omdirigerings-URI:</small><code>${location.origin}/</code><input id="sCid" type="text" autocomplete="off" autocapitalize="off" placeholder="….apps.googleusercontent.com"></label>
+    <label class="f">Adresse-nøgle ${ok(data.adr)}<small>Til din rigtige adresse og køreafstand. Opret gratis på <a href="https://account.heigit.org/signup" target="_blank" rel="noopener">account.heigit.org</a>, og kopiér din API-nøgle.</small><input id="sOrs" type="password" autocomplete="off" placeholder="${data.adr ? "Sæt en ny ind for at skifte" : ""}"></label>
     <button class="main" data-do="gemSetup">Tjek og gem</button></details>`;
 }
 async function gemSetup() {
   const b = document.querySelector('[data-do="gemSetup"]'), v = (x) => $(x)?.value.trim() || "", k = data.kodeSat ? kode : v("#sKode");
   if (!data.kodeSat && k.length < 6) return toast("Vælg en kode på mindst 6 tegn");
-  if (data.kodeSat && !v("#sGem") && !v("#sUser") && !v("#sPass") && !v("#sCid")) return toast("Sæt en nøgle ind først");
+  if (data.kodeSat && !v("#sGem") && !v("#sUser") && !v("#sPass") && !v("#sCid") && !v("#sOrs")) return toast("Sæt en nøgle ind først");
   b.disabled = true; b.textContent = "Tjekker …";
-  try { const r = await call("/api/setup", { kode: k, gemini: v("#sGem"), gmail: v("#sUser"), gmailKode: v("#sPass"), clientId: v("#sCid") }); kode = k; save("kode", k); Object.assign(data, r); ringBell(); document.activeElement?.blur?.(); gemt = true; render(); gemt = false; toast("Gemt! Der kan gå et minut, før det virker."); }
+  try { const r = await call("/api/setup", { kode: k, gemini: v("#sGem"), gmail: v("#sUser"), gmailKode: v("#sPass"), clientId: v("#sCid"), ors: v("#sOrs") }); kode = k; save("kode", k); Object.assign(data, r); ringBell(); document.activeElement?.blur?.(); gemt = true; render(); gemt = false; toast("Gemt! Der kan gå et minut, før det virker."); }
   catch (e) { toast(e.message); b.disabled = false; b.textContent = "Tjek og gem"; }
 }
 function mailCard() {
@@ -336,7 +354,7 @@ function hilsen() {
 }
 function render() {
   hilsen();
-  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv,#invMail,#ordInp") && $("#view").contains(document.activeElement);
+  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv,#invMail,#ordInp,#adrInp") && $("#view").contains(document.activeElement);
   if (!keep) {
     const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "sCid", "invMail", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open, udg = $("#udgiv")?.open; // bliver åben, når man kommer tilbage fra Google
     $("#view").innerHTML = VIEWS[view]();
@@ -390,7 +408,7 @@ async function think(id, key, fn) {
 async function laesOgVurder(id) {
   const j = jobById(id); if (j.source && !j.laest) {
     if (j.ulaeselig || busy[id]?.match) return; (busy[id] ||= {}).match = true; if (cur === id) drawSheet();
-    try { const r = await call("/api/laes", { kode, id }), ny = bred() ? r.bred || r.teacher : r.teacher || r.bred, i = data.jobs.findIndex((x) => x.id === id); if (ny && i >= 0) data.jobs[i] = ny; else j.laest = true; }
+    try { const r = await call("/api/laes", { kode, id }), ny = bred() ? r.bred || r.teacher : r.teacher || r.bred, i = data.jobs.findIndex((x) => x.id === id); if (ny && i >= 0) { data.jobs[i] = ny; hentVeje(); } else j.laest = true; }
     catch (e) { j.ulaeselig = e.message; } busy[id].match = false;
     if (j.ulaeselig) { if (cur === id) drawSheet(); return; }
   }
@@ -513,7 +531,7 @@ const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void 
 async function refresh() {
   try {
     const d = await call("/api/jobs"), b = bred() ? await call("/api/bred", { prefs }) : null;
-    data = b ? { ...d, jobs: b.jobs, ialt: b.ialt, dyb: b.dyb } : d; loaded = true; render();
+    data = b ? { ...d, jobs: b.jobs, ialt: b.ialt, dyb: b.dyb } : d; loaded = true; render(); hentVeje();
   }
   catch { $("#status").textContent = navigator.onLine ? "Kunne ikke hente job. Prøv igen." : "Ingen internet"; if (!loaded) render(); }
 }
@@ -527,12 +545,16 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 
 /* ---------- Tryk ---------- */
 const DO = {
+  findAdr: async () => {
+    const q = $("#adrInp").value.trim(); if (q.length < 4) return toast("Skriv vej, nummer og by"); document.activeElement?.blur?.(); toast("Leder …");
+    try { fund = (await call("/api/adresse", { kode, q })).fund; render(); } catch (e) { toast(e.message); }
+  },
   brugKm: () => saetHjem(prefs.hjem),
   findMig: () => {
     if (!navigator.geolocation) return toast("Telefonen kan ikke finde din placering. Vælg din by.");
     toast("Finder dig …");
     navigator.geolocation.getCurrentPosition(({ coords: c }) => {
-      const p = [+c.latitude.toFixed(2), +c.longitude.toFixed(2)]; // rundet til ca. 1 km
+      const p = [+c.latitude.toFixed(3), +c.longitude.toFixed(3)]; // rundet til ca. 100 m
       if (langt(p, POS[9800]) > 70) return toast("Du er uden for Vendsyssel lige nu. Vælg din by i stedet.");
       saetHjem(p); toast("Fundet!");
     }, (e) => toast(e.code === 1 ? "Placering er ikke tilladt. Vælg din by i stedet." : "Jeg kunne ikke finde dig. Vælg din by."), { timeout: 12000, maximumAge: 6e5 });
@@ -589,6 +611,7 @@ document.addEventListener("click", (e) => {
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
   if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.km = null; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
+  if (d.adr) { const f = fund?.[+d.adr]; if (!f) return; if (langt(f.pos, POS[9800]) > 70) return toast("Adressen er uden for Vendsyssel"); saetHjem(f.pos, f.navn); return toast("Adressen er gemt"); }
   if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.km = null; prefs.byOk = true; return bred() ? nySoegning() : (save("prefs", prefs), sync(), render()); }
   if (d.st !== undefined) { setMark(cur, { status: d.st }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
@@ -606,7 +629,7 @@ document.addEventListener("input", (e) => {
   if (t.id === "draft") setAi(cur, { draft: t.value });
 });
 document.addEventListener("change", (e) => { if (e.target.id === "km") { nytOmraade(); $("#km")?.focus({ preventScroll: true }); } if (e.target.id === "hjem" && POS[e.target.value]) saetHjem(e.target.value); if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
-document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); if (e.key === "Enter" && e.target.id === "ordInp") DO.ordPlus(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); if (e.key === "Enter" && e.target.id === "ordInp") DO.ordPlus(); if (e.key === "Enter" && e.target.id === "adrInp") DO.findAdr(); });
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });
 addEventListener("appinstalled", () => { installEvt = null; render(); });

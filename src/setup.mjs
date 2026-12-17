@@ -1,7 +1,8 @@
 // Opsætning inde fra appen. Nøgler gemmes i KV, sendes aldrig ud igen, og kan kun ændres med familiens kode.
 // Hemmeligheder sat i Cloudflare vinder altid over dem fra appen.
 import { checkKode, hashKode } from "./ai.mjs";
-const KEYS = ["GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "GMAIL_USER", "GMAIL_KODE", "KODE_HASH", "KODE_SALT"];
+import { findAdresse } from "./adr.mjs";
+const KEYS = ["GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "GMAIL_USER", "GMAIL_KODE", "KODE_HASH", "KODE_SALT", "ORS_KEY"];
 
 export async function withConfig(env) {
   const c = (await env.KV.get("cfg", "json")) || {}, e = Object.create(env);
@@ -27,6 +28,12 @@ export async function setup(raw, b, { tryGmail, now = new Date() }) {
     if (!r.ok) return fail(400, "Google afviste Gemini-nøglen. Kopiér den igen.");
     cfg.GEMINI_API_KEY = key;
   }
+  const ors = String(b.ors || "").trim();
+  if (ors) {
+    if (!/^[\w.=+/-]{20,400}$/.test(ors)) return fail(400, "Adresse-nøglen ser forkert ud. Kopiér den igen.");
+    try { await findAdresse({ ORS_BASE: raw.ORS_BASE, ORS_KEY: ors }, "Hjørring Station"); } catch (e) { return [401, 403].includes(e.status) ? fail(400, "Adresse-nøglen blev afvist. Kopiér den igen.") : fail(502, e.message); }
+    cfg.ORS_KEY = ors;
+  }
   const cid = String(b.clientId || "").trim();
   if (cid) { if (!/^\d+-[\w]+\.apps\.googleusercontent\.com$/.test(cid)) return fail(400, "Klient-id'et skal slutte på .apps.googleusercontent.com"); cfg.GOOGLE_CLIENT_ID = cid; }
   if (user || pass) {
@@ -37,5 +44,5 @@ export async function setup(raw, b, { tryGmail, now = new Date() }) {
   }
   await raw.KV.put("cfg", JSON.stringify(cfg));
   const has = (k) => !!(raw[k] || cfg[k]);
-  return { status: 200, data: { ok: true, kodeSat: true, ai: has("GEMINI_API_KEY"), mail: has("GMAIL_USER") && has("GMAIL_KODE"), login: has("GOOGLE_CLIENT_ID") } };
+  return { status: 200, data: { ok: true, kodeSat: true, ai: has("GEMINI_API_KEY"), mail: has("GMAIL_USER") && has("GMAIL_KODE"), login: has("GOOGLE_CLIENT_ID"), adr: has("ORS_KEY") } };
 }

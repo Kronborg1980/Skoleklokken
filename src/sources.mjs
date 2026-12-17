@@ -1,6 +1,7 @@
 // Henter opslag fra tre kilder. Hver kilde kaster en fejl, hvis siden ikke kan læses,
 // så et ændret design aldrig ligner "ingen nye job".
 import { isCandidate, parseDate, zipFromTown, daysBetween, ZIPS } from "./match.mjs";
+import { adresseI } from "./adr.mjs";
 
 const UA = "Skoleklokken/1.0 (privat jobagent; +https://github.com/Kronborg1980)";
 const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", aelig: "æ", oslash: "ø", aring: "å", AElig: "Æ", Oslash: "Ø", Aring: "Å", eacute: "é", ndash: "–", mdash: "—", hellip: "…", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•" };
@@ -156,7 +157,7 @@ export async function readJobnetDetail(page, job, now) {
   await page.goto(job.url, { waitUntil: "domcontentloaded", timeout: 25000 });
   const text = await until(page, () => (document.querySelector("main")?.innerText || ""), (t) => /Publiceret/i.test(t) && t.length > 200, 12000);
   if (!text || !/Publiceret/i.test(text)) throw Error("Opslaget kunne ikke læses");
-  return { text: text.slice(0, 12000), zip: null, deadline: parseDate(text.match(/Ansøgningsfrist\s*\n\s*([^\n]+)/i)?.[1], now) };
+  return { text: text.slice(0, 12000), adr: adresseI(text), zip: null, deadline: parseDate(text.match(/Ansøgningsfrist\s*\n\s*([^\n]+)/i)?.[1], now) };
 }
 
 export async function fetchDetail(env, job, page, now) {
