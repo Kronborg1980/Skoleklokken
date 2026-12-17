@@ -84,7 +84,8 @@ const langt = (a, b) => Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 60);
 const hjemPos = () => Array.isArray(prefs.hjem) ? prefs.hjem : POS[prefs.hjem] || null;
 const hjemNavn = () => Array.isArray(prefs.hjem) ? "din placering" : data.zips[prefs.hjem] || "";
 const kmTil = (z) => { const h = hjemPos(); return h && POS[z] ? Math.round(langt(h, POS[z])) : null; };
-const afstand = (j) => { const k = kmTil(j.zip); return k === null ? "" : k < 2 ? "tæt på dig" : `ca.\u00a0${k}\u00a0km`; };
+// Uden valgt bopæl måles fra Hjørring, og det står der
+const afstand = (j) => { if (!POS[j.zip]) return ""; const h = hjemPos(), k = Math.round(langt(h || POS[9800], POS[j.zip])), fra = !h ? "Hjørring" : Array.isArray(prefs.hjem) ? "dig" : hjemNavn(); return `<span class="langt"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.300"/></svg>${k < 2 ? `I ${esc(data.zips[j.zip] || "nærheden")}` : `Ca.\u00a0${k}\u00a0km fra ${esc(fra)}`}</span>`; };
 // Alle byer inden for radius. Den nærmeste er altid med, så listen aldrig er tom.
 const inden = (km) => { const z = Object.keys(data.zips).filter((x) => POS[x]).sort((a, b) => langt(hjemPos(), POS[a]) - langt(hjemPos(), POS[b])); return z.filter((x, i) => !i || langt(hjemPos(), POS[x]) <= km); };
 const xy = (p) => [(p[1] - 9.42) * 60, (57.77 - p[0]) * 111.2].map((n) => n.toFixed(1));
@@ -96,7 +97,7 @@ function radar() { // 1 enhed = 1 km
 const radiusTekst = () => `${prefs.zips.length} ${prefs.zips.length === 1 ? "by" : "byer"} er med`;
 const nytOmraade = () => { prefs.byOk = true; if (bred()) return nySoegning(); save("prefs", prefs); sync(); render(); };
 const saetHjem = (h) => { prefs.hjem = h; prefs.km ||= 20; prefs.zips = inden(prefs.km); nytOmraade(); };
-const where = (j) => [j.employer, j.town ? `${j.zip || ""} ${j.town}`.trim() : "", afstand(j)].filter(Boolean).join(" · ");
+const where = (j) => [j.employer, j.town ? `${j.zip || ""} ${j.town}`.trim() : ""].filter(Boolean).join(" · ");
 const list = (a) => `<ul>${(Array.isArray(a) ? a : []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const thinking = (t) => `<div class="think"><i></i><i></i><i></i>${esc(t)}</div>`;
 
@@ -106,7 +107,7 @@ const slimKeep = (j) => j && { ...j, text: undefined };
 function card(j) {
   const m = marks[j.id] || {}, a = matchOk(j), isNew = lastVisit && j.firstSeen > lastVisit && !m.status;
   const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...(bred() ? [] : staerk(j)).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(bred() ? [] : j.hoved || jobFag(j)).filter((f) => !prefs.fag.includes(f)).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`), ...(bred() ? [] : mine(j)).filter((f) => !staerk(j).includes(f)).map((s) => `<span class="chip gerne">gerne ${esc(s.toLowerCase())}</span>`), bredChips(j), mangler(j) ? `<span class="chip ikke">${esc(prefs.fag[0])} nævnes ikke</span>` : ""].join("");
-  return `<button class="job glass ${(!bred() && staerk(j).length) || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
+  return `<button class="job glass ${(!bred() && staerk(j).length) || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${afstand(j)}${frist(j)}${tjek(j)}</p>${fagLinje(j)}${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
 }
 function pushCard() {
   const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -206,7 +207,7 @@ const punkter = () => [
   ...(konto && !konto.admin ? [] : [["nogler", "Koden er valgt", !!data.kodeSat, "Låser AI, mail og login op"], ["nogler", "AI er slået til", !!data.ai, "Mangler en Gemini-nøgle"]]),
   bred() ? ["soeg", "Du har valgt, hvad du søger", soeg().length > 0, "Brancher eller egne ord"] : ["soeg", "Du har valgt, hvad du søger", !!prefs.mode, "Lærerjob eller alle slags job"],
   ...(bred() ? [] : [["fag", "Dine fag er valgt", prefs.fag.length > 0, "Så lyser de rigtige job op"]]),
-  ["byer", "Bopæl og afstand er valgt", !!prefs.byOk, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
+  ["byer", "Bopæl og afstand er valgt", !!hjemPos(), "Lige nu måler jeg fra Hjørring"],
   ["profil", "Profilen er udfyldt", !!(me.navn?.trim() && me.erfaring?.trim()), me.navn?.trim() ? "Mangler erfaring" : "Mangler navn og erfaring"],
   ["ansog", "Telefon og mail til ansøgningen", !!(me.telefon?.trim() && me.email?.trim()), "Står øverst i PDF'en"],
   ["ansog", "Billede til ansøgningen", !!foto, "Gør ansøgningen personlig", true],
@@ -361,7 +362,7 @@ function drawSheet() {
   const m = marks[cur] || {}, a = { ...ai[cur], match: matchOk(j) }, b = busy[cur] || {}, keepTop = $("#sheet .sheet")?.scrollTop || 0;
   const way = m.skriv, st = m.status;
   $("#sheet").innerHTML = `<div class="sheet"><button class="luk" data-do="luk" aria-label="Luk">✕</button>
-    <h2>${esc(j.title)}</h2><p class="s" style="margin-top:6px">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}
+    <h2>${esc(j.title)}</h2><p class="s" style="margin-top:6px">${esc(where(j))}<br>${afstand(j)}${frist(j)}${tjek(j)}</p>${fagLinje(j)}
     <div class="row">${/^https?:/.test(j.url || "") ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Se opslaget</a>` : ""}<button data-st="${st === "gemt" ? "" : "gemt"}" aria-pressed="${!!st}" class="valg" style="font-size:16px">${st ? "Gemt ♥" : "Gem"}</button></div>
     ${!aiOn() ? `<div style="margin-top:14px">${lockCard()}</div>` : `
     ${j.uop ? "" : `<div class="box">${b.match ? thinking("Læser hele opslaget og din profil") : a.match ? `<div class="chips"><span class="chip niv">${esc(a.match.niveau)} match</span></div><p>${esc(a.match.kort)}</p><h3>Taler for</h3>${list(a.match.plus)}${a.match.minus?.length ? `<h3>Vær klar på</h3>${list(a.match.minus)}` : ""}<h3>Byg ansøgningen på</h3><p>${esc(a.match.vinkel)}</p><button class="plain" data-do="match" style="padding:0;margin-top:6px">Vurdér igen</button>` : j.source && !j.laest ? `<p class="s">${esc(j.ulaeselig || "Jeg har ikke læst opslaget endnu.")}</p><button data-do="match" style="margin-top:10px">Læs og vurdér</button>` : `<p class="s">Skal jeg vurdere, om jobbet passer til dig?</p><button data-do="match" style="margin-top:10px">Vurdér jobbet</button>`}</div>`}
