@@ -98,6 +98,7 @@ export function readResults() {
       employer: a.innerText.replace(/\s+/g, " ").trim().replace(title, "").trim(),
       teaser: [...card.querySelectorAll("p")].filter((p) => !a.contains(p)).map((p) => p.innerText.trim()).sort((x, y) => y.length - x.length)[0] || "",
       zip: (text.match(/(?:^|\n)\s*(\d{4})\s+[A-ZÆØÅ]/) || [])[1] || null,
+      tid: (text.match(/(?:^|\n)\s*(Fuldtid|Deltid)\s*(?:\n|$)/) || [])[1] || "",
       deadline: (text.match(/Frist:\s*([^\n]+)/i) || [])[1] || "",
       published: (text.match(/Publiceret\s+([^\n]+)/i) || [])[1] || "",
     });
@@ -148,7 +149,7 @@ export async function readJobnet(page, env, queries, now, info = []) {
     for (const c of r.cards) {
       const uuid = c.url.match(/find-job\/([0-9a-f-]{36})/i)?.[1];
       const id = "jn" + (uuid || c.url);
-      all.set(id, { id, source: "jobnet", title: c.title, employer: c.employer, teaser: c.teaser, url: uuid ? `${JN(env)}/find-job/${uuid}` : c.url, readable: !!uuid, zip: c.zip, deadline: parseDate(c.deadline, now), published: parseDate(c.published, now, "past") });
+      all.set(id, { id, source: "jobnet", title: c.title, employer: c.employer, teaser: c.teaser, url: uuid ? `${JN(env)}/find-job/${uuid}` : c.url, readable: !!uuid, zip: c.zip, tid: c.tid === "Fuldtid" ? "fuld" : c.tid === "Deltid" ? "del" : undefined, deadline: parseDate(c.deadline, now), published: parseDate(c.published, now, "past") });
     }
   }
   return [...all.values()].filter((j) => ZIPS[j.zip]);

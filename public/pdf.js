@@ -88,6 +88,14 @@ const KlokkePdf = (() => {
   }
   const x = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   return {
+    // Oversigt over søgte job
+    async log({ navn, titel, rows }) {
+      const J = await jsPDF(), doc = new J({ unit: "mm", format: "a4" }); let y = 24;
+      const skriv = (t, size, b, c, dx = 0) => { doc.setFont("helvetica", b ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c); for (const l of doc.splitTextToSize(clean(t), 170 - dx)) { if (y > 280) { doc.addPage(); y = 22; } doc.text(l, 20 + dx, y); y += size * 0.5; } };
+      skriv("Søgte job", 22, true, "#1d4f8c"); skriv([navn, titel].filter(Boolean).join("  ·  "), 11, false, "#555b6b"); y += 5;
+      for (const r of rows) { if (y > 252) { doc.addPage(); y = 22; } doc.setDrawColor("#c9d3e2"); doc.line(20, y - 4, 190, y - 4); y += 2; skriv(r.titel, 12.5, true, "#22252e"); for (const l of r.linjer) skriv(l, 10, false, "#444a59"); y += 5; }
+      doc.setProperties({ title: "Søgte job", author: navn || "" }); return doc.output("blob");
+    },
     async preview(d) {
       const { pages } = await build(d);
       return pages.map((p) => `<svg viewBox="0 0 210 297" role="img" aria-label="Side"><rect width="210" height="297" fill="#fff"/>${p.map((o) => o.k === "r" ? `<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="${o.c}"/>` : o.k === "i" ? `<image href="${o.src}" x="${o.x}" y="${o.y}" width="${o.s}" height="${o.s}"/>` : `<text x="${o.x}" y="${o.y}" font-family="Helvetica,Arial,sans-serif" font-size="${(o.size * PT).toFixed(3)}" ${o.b ? 'font-weight="700"' : ""} fill="${o.c}" textLength="${o.w.toFixed(2)}" lengthAdjust="spacingAndGlyphs">${x(o.t)}</text>`).join("")}</svg>`);

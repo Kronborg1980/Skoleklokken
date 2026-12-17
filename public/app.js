@@ -118,6 +118,48 @@ const where = (j) => [j.employer, j.adr ? j.adr : j.town ? `${j.zip || ""} ${j.t
 const list = (a) => `<ul>${(Array.isArray(a) ? a : []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const thinking = (t) => `<div class="think"><i></i><i></i><i></i>${esc(t)}</div>`;
 
+/* ---------- Mit krav og jobloggen ---------- */
+const dagIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dagPlus = (dag, n) => { const d = new Date(dag + "T12:00"); d.setDate(d.getDate() + n); return dagIso(d); };
+const ugeStart = (dag = dagIso()) => dagPlus(dag, -((new Date(dag + "T12:00").getDay() + 6) % 7));
+const krav = () => prefs.krav?.paa ? prefs.krav : null;
+const FORM = { net: "Online ansøgning", mail: "Mail", brev: "Brev", tlf: "Telefon", frem: "Personligt fremmøde" };
+const SOGT = ["sogt", "samtale", "fik"];
+const nyLog = (j) => ({ dato: dagIso(), titel: j.title || "", firma: j.employer || "", sted: j.town ? `${j.zip || ""} ${j.town}`.trim() : "", tid: j.tid || "", timer: "", form: "net", art: j.uop ? "uop" : "opslag", i: false });
+const logs = () => Object.entries(marks).filter(([, m]) => SOGT.includes(m.status) && m.log?.dato).map(([id, m]) => ({ id, url: (jobById(id) || m.job)?.url || "", ...m.log })).sort((a, b) => b.dato.localeCompare(a.dato));
+const periode = () => krav()?.pr === "4uger" ? [dagPlus(dagIso(), -27), "på 4 uger"] : [ugeStart(), "i denne uge"];
+const iPeriode = () => { const [fra] = periode(); return logs().filter((l) => l.dato >= fra && l.dato <= dagIso()); };
+// De syv oplysninger, som reglerne kræver i jobloggen (form, dato og type er altid udfyldt)
+const manglerI = (l) => [!l.titel && "stilling", !l.firma && "firma", !/^\d{4}\s+\S/.test(l.sted || "") && "postnr. og by", !l.tid && "fuldtid eller deltid", l.tid === "del" && !l.timer && "timer pr. uge"].filter(Boolean);
+const dkDato = (d) => `${+d.slice(8)}/${+d.slice(5, 7)} ${d.slice(0, 4)}`;
+const logLinjer = (l) => [["Stilling", l.titel], ["Virksomhed", l.firma], ["Postnr. og by", l.sted], ["Arbejdstid", l.tid === "fuld" ? "Fuldtid" : l.tid === "del" ? `Deltid${l.timer ? `, ${l.timer} timer om ugen` : ""}` : ""], ["Søgt via", FORM[l.form]], ["Dato", dkDato(l.dato)], ["Type", l.art === "uop" ? "Uopfordret" : "Opslået stilling"], ["Link", /^https?:/.test(l.url || "") ? l.url : ""]].map(([a, b]) => b ? `${a}: ${b}` : "").filter(Boolean);
+function ringKort(maal = "krav") {
+  const k = krav(); if (!k) return "";
+  const n = iPeriode().length, [, hvor] = periode(), u = logs().filter((l) => !l.i).length, nok = n >= k.n;
+  return `<button class="ops glass kravkort ${nok ? "nok" : ""}" ${maal === "job" ? `data-go="job"` : `data-side="krav"`}><svg class="kring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><circle class="fyld" cx="32" cy="32" r="26" pathLength="100" stroke-dasharray="${n ? Math.round(Math.min(1, n / k.n) * 100) : 0} 200" ${n ? "" : `stroke-opacity="0"`} transform="rotate(-90 32 32)"/><text x="32" y="38" text-anchor="middle">${n}/${k.n}</text></svg><span style="flex:1"><b>${nok ? "Du har nået dit tal" : `${k.n - n} job mangler`}</b><small>${n} af ${k.n} søgt ${hvor}${u ? ` · ${u} mangler i jobloggen` : ""}</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`;
+}
+function kravSide() {
+  const k = krav(), l = logs(), m = dagIso().slice(0, 7), upl = l.filter((x) => x.upl && x.dato.startsWith(m)).length;
+  return `<div class="card glass"><h2>Mit krav</h2><label class="sw"><span>Hjælp mig med at holde styr på det</span><input type="checkbox" id="kravPaa" ${k ? "checked" : ""}></label>
+    ${k ? `<p class="s" style="margin-top:10px">Dit tal står i “Krav til jobsøgning” på <a href="https://jobnet.dk" target="_blank" rel="noopener">Jobnet</a>.</p><div class="trin"><button data-kravn="-1" aria-label="Færre">−</button><output>${k.n} job</output><button data-kravn="1" aria-label="Flere">+</button></div><div class="row"><button class="valg" data-kravpr="uge" aria-pressed="${k.pr !== "4uger"}">Om ugen</button><button class="valg" data-kravpr="4uger" aria-pressed="${k.pr === "4uger"}">På 4 uger</button></div>` : `<p class="s" style="margin-top:10px">Til dig, der skal søge et bestemt antal job for a-kassen eller kommunen. Andre brugere kan ikke se det.</p>`}</div>
+  ${k ? ringKort("job") + `<div class="card glass"><h2>Søgte job</h2><p class="s">${l.length ? `Ansøgninger lagt op i denne måned: ${upl}` : "Tryk “Søgt” på et job, så kommer det her. Har du søgt et andet sted, så brug “Indsæt job”."}</p>${l.slice(0, 40).map((x) => { const f = manglerI(x); return `<button class="logrk" data-job="${esc(x.id)}"><b>${esc(x.titel || "Uden titel")}</b><small>${esc([x.firma, dkDato(x.dato)].filter(Boolean).join(" · "))}</small><small class="${x.i ? "ilog" : "ej"}">${x.i ? "✓ I jobloggen" : f.length ? `Mangler ${esc(f.join(", "))}` : "Klar til jobloggen"}</small></button>`; }).join("")}${l.length ? `<div class="row" style="margin-top:14px"><button data-do="logKopi">Kopiér</button><button data-do="logPdf">Hent PDF</button></div>` : `<button style="width:100%;margin-top:12px" data-do="egen">Indsæt job</button>`}</div>
+  <div class="card glass"><h2>Godt at vide</h2><p class="s">Du skal selv skrive jobbene i jobloggen på Jobnet eller hos din a-kasse. Det kan appen ikke gøre for dig. A-kassen eller kommunen afgør, om du opfylder dit krav.</p><p class="s">Vælg status “Søgt” i jobloggen. Torsdag minder jeg dig om job, der mangler, og søndag om jobloggen, hvis notifikationer er slået til.</p></div>` : ""}`;
+}
+function logBoks() {
+  const m = marks[cur] || {}; if (!krav() || !SOGT.includes(m.status)) return "";
+  const l = m.log || nyLog(jobById(cur)), f = manglerI(l), felt = (n, t, x = "") => `<label class="f">${t}<input data-log="${n}" value="${esc(l[n] || "")}" ${x} style="margin-top:6px"></label>`;
+  return `<div class="box" id="logBoks"><h3 style="margin-top:0">Til jobloggen</h3><p class="s">${f.length ? `Mangler: ${esc(f.join(", "))}` : "Alt er udfyldt."}</p>
+    ${felt("titel", "Stilling")}${felt("firma", "Virksomhed")}${felt("sted", "Postnr. og by", 'placeholder="9800 Hjørring"')}${felt("dato", "Dato, du søgte", `type="date" max="${dagIso()}"`)}
+    <div class="row"><button class="valg" data-logv="tid:fuld" aria-pressed="${l.tid === "fuld"}">Fuldtid</button><button class="valg" data-logv="tid:del" aria-pressed="${l.tid === "del"}">Deltid</button></div>${l.tid === "del" ? felt("timer", "Timer pr. uge", 'inputmode="decimal"') : ""}
+    <div class="row"><button class="valg" data-logv="art:opslag" aria-pressed="${l.art !== "uop"}">Opslået job</button><button class="valg" data-logv="art:uop" aria-pressed="${l.art === "uop"}">Uopfordret</button></div>
+    <label class="f">Sådan søgte du<select data-log="form" style="margin-top:6px">${Object.entries(FORM).map(([k, t]) => `<option value="${k}" ${l.form === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <button class="main" style="margin-top:16px" data-do="logEn">Kopiér til jobloggen</button><label class="sw"><span>Skrevet i jobloggen</span><input type="checkbox" data-logc="i" ${l.i ? "checked" : ""}></label><label class="sw"><span>Ansøgning lagt op</span><input type="checkbox" data-logc="upl" ${l.upl ? "checked" : ""}></label></div>`;
+}
+const setLog = (id, x) => setMark(id, { log: { ...(marks[id]?.log || nyLog(jobById(id))), ...x } });
+const tilServer = () => { const k = krav(); if (!k) return undefined; const l = logs(); return { paa: true, n: k.n, pr: k.pr, datoer: l.filter((x) => x.dato >= dagPlus(dagIso(), -35)).map((x) => x.dato), ulog: l.filter((x) => !x.i).length }; };
+const nytKrav = (x) => { prefs.krav = { n: 2, pr: "uge", ...prefs.krav, ...x }; save("prefs", prefs); sync(); render(); };
+const gemFil = (b, navn) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = navn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+
 /* ---------- Visninger ---------- */
 function setMark(id, patch) { marks[id] = { status: "", ...marks[id], job: slimKeep(jobById(id)), ...patch }; save("marks", marks); sync(); }
 const slimKeep = (j) => j && { ...j, text: undefined };
@@ -209,6 +251,7 @@ const SIDER = {
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
       ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", bred() ? "Kurser og beviser tæller også. Har du ingen, så lad det stå tomt" : "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", bred() ? "Hvor har du arbejdet, og hvad lavede du? Frivilligt arbejde og pasning tæller med" : "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", bred() ? "Fx timer, dag eller aften, afstand" : "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
   ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
+  krav: ["Mit krav", () => kravSide()],
   byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2>${data.adr && adgang() ? `<div class="skriv" style="margin-top:12px"><input id="adrInp" autocomplete="street-address" placeholder="Vej 12, 9800 Hjørring" aria-label="Din adresse" value="${esc(prefs.hjemAdr || "")}"><button data-do="findAdr" style="width:72px">Find</button></div>${fund ? (fund.length ? `<div class="forslag" style="margin-top:10px">${fund.map((f, i) => `<button data-adr="${i}">${esc(f.navn)}</button>`).join("")}</div>` : `<p class="s">Jeg fandt ikke adressen. Tjek stavningen, og skriv postnummer med.</p>`) : ""}<p class="s" style="margin-top:12px">Eller vælg bare din by:</p>` : konto?.admin ? `<button class="ops" style="width:100%;margin-top:12px;text-align:left" data-side="nogler"><span><b>Brug din rigtige adresse</b><small>Kræver en gratis nøgle. Tryk her.</small></span></button>` : ""}<select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>${esc(prefs.hjemAdr || "Min placering")}</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
     ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Cirklen er i lige linje til byens midte.${data.adr ? " På hvert job står afstanden i bil. Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : " Køreturen er lidt længere."}</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
     <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
@@ -272,17 +315,17 @@ const VIEWS = {
     const mgl = loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
     const opsCard = mgl ? `<button class="ops glass" data-go="mig"><span><b>Opsætning mangler ${mgl} ting</b><small>Se tjeklisten</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` : "";
     if (!prefs.mode) return valgKort() + pushCard();
-    if (bred()) return pushCard() + opsCard + `<button class="ops glass" data-side="soeg" style="border-color:var(--c3)"><span><b>${soeg().length ? esc(soeg().join(", ")) : "Alle brancher"}</b><small>${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km fra ${esc(hjemNavn())}` : ""} · tryk for at ændre</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`
+    if (bred()) return pushCard() + ringKort() + opsCard + `<button class="ops glass" data-side="soeg" style="border-color:var(--c3)"><span><b>${soeg().length ? esc(soeg().join(", ")) : "Alle brancher"}</b><small>${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km fra ${esc(hjemNavn())}` : ""} · tryk for at ændre</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`
       + (jobs.slice(0, flere).map(card).join("") || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
       + (jobs.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${jobs.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return pushCard() + opsCard + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+    return pushCard() + ringKort() + opsCard + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
       + dybKnap()
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
   mine() {
     const all = [...new Set([...own.map((j) => j.id), ...Object.keys(marks)])].filter((id) => (marks[id]?.status || own.some((o) => o.id === id)) && !marks[id]?.skjult && jobById(id));
     const g = [["samtale", "Til samtale"], ["fik", "Fik jobbet"], ["gemt", "I gang"], ["sogt", "Søgt"]].map(([s, t]) => { const x = all.filter((id) => (marks[id]?.status || "gemt") === s); return x.length ? `<h3>${t}</h3>${x.map((id) => card(jobById(id))).join("")}` : ""; }).join("");
-    return g || `<div class="card glass"><h2>Her samler vi dine ansøgninger</h2><p class="s">Gem et job, så husker jeg dig på fristen.</p><button class="main" data-go="job">Se job</button></div>`;
+    return (g && ringKort() + g) || ringKort() + `<div class="card glass"><h2>Her samler vi dine ansøgninger</h2><p class="s">Gem et job, så husker jeg dig på fristen.</p><button class="main" data-go="job">Se job</button></div>`;
   },
   chat() {
     if (!aiOn()) return lockCard();
@@ -295,7 +338,7 @@ const VIEWS = {
     ${c.length ? `<button class="plain" data-do="nyChat">Start forfra</button>` : ""}`;
   },
   mig() {
-    if (data.kodeSat && !adgang() && !["soeg", "fag", "byer", "led", "kilder"].includes(side)) return lockCard() + migMenu();
+    if (data.kodeSat && !adgang() && !["soeg", "fag", "byer", "krav", "led", "kilder"].includes(side)) return lockCard() + migMenu();
     return side ? `<button class="tilbage" data-do="migTilbage"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Indstillinger</button>` + SIDER[side][1]() : tjekliste() + migMenu();
   },
 };
@@ -394,7 +437,7 @@ function drawSheet() {
       <div class="row"><button data-do="kopi">Kopiér</button>${navigator.share ? `<button data-do="del">Del</button>` : ""}<button data-do="feedback">Feedback</button></div>
       ${b.feedback ? thinking("Læser som en leder") : a.feedback ? `<div class="box"><h3 style="margin-top:0">Lederens indtryk</h3><p>${esc(a.feedback.indtryk)}</p><h3>Det virker</h3>${list(a.feedback.godt)}<h3>Ret det her</h3>${list(a.feedback.ret)}${a.feedback.stavefejl?.length ? `<h3>Stavefejl</h3>${list(a.feedback.stavefejl)}` : ""}</div>` : ""}` : ""}
     <button style="width:100%;margin-top:18px" data-do="oev">Øv samtalen til jobbet</button>`}
-    <h3>Hvor langt er du?</h3><div class="grid" style="margin-top:0">${Object.entries(STATUS).map(([k, t]) => `<button class="valg" data-st="${st === k ? "" : k}" aria-pressed="${st === k}">${t}</button>`).join("")}</div>
+    <h3>Hvor langt er du?</h3><div class="grid" style="margin-top:0">${Object.entries(STATUS).map(([k, t]) => `<button class="valg" data-st="${st === k ? "" : k}" aria-pressed="${st === k}">${t}</button>`).join("")}</div>${logBoks()}
     <button class="plain" style="width:100%;margin-top:12px" data-do="skjul">${j.id.startsWith("egen-") || j.uop ? "Slet" : "Skjul jobbet"}</button></div>`;
   $("#sheet .sheet").scrollTop = keepTop;
 }
@@ -519,13 +562,13 @@ async function subscribe() {
   const reg = await navigator.serviceWorker.ready, { publicKey } = await call("/api/push/key");
   const b = publicKey.replace(/-/g, "+").replace(/_/g, "/"), key = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
   const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-  const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, follow: follow() }); sub = s; if (r.warning) toast(r.warning);
+  const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, krav: tilServer(), follow: follow() }); sub = s; if (r.warning) toast(r.warning);
 }
 async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Klokken er slået fra"); } catch (e) { toast(e.message); } render(); }
 let nyT;
 function nySoegning() { save("prefs", prefs); sync(); render(); clearTimeout(nyT); nyT = setTimeout(refresh, 500); } // nye kriterier → ny liste
 let syncT, mailT;
-function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
+function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, krav: tilServer(), follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
 const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void b.getBoundingClientRect(); b.classList.add("ring"); };
 
 async function refresh() {
@@ -541,10 +584,16 @@ async function check() {
   try { const r = await call("/api/check", {}); await refresh(); toast(r.fresh ? "Jeg har lige tjekket" : "Færdig med at lede"); } catch (e) { toast(e.message); }
   b.classList.remove("busy"); document.body.classList.remove("busy"); render(); autopilot();
 }
-function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m) return; history.replaceState(null, "", "./"); openJob(decodeURIComponent(m[2]), m[1] === "skriv"); }
+function openHash(h) { if (h === "#krav") { history.replaceState(null, "", "./"); return goSide("krav"); } const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m) return; history.replaceState(null, "", "./"); openJob(decodeURIComponent(m[2]), m[1] === "skriv"); }
 
 /* ---------- Tryk ---------- */
 const DO = {
+  logEn: async () => { const l = { url: jobById(cur)?.url, ...(marks[cur]?.log || nyLog(jobById(cur))) }; try { await navigator.clipboard.writeText(logLinjer(l).join("\n")); toast("Kopieret. Sæt det ind i jobloggen."); } catch { toast("Kunne ikke kopiere"); } },
+  logKopi: async () => { try { await navigator.clipboard.writeText(logs().map((l) => logLinjer(l).join("\n")).join("\n\n")); toast("Alle søgte job er kopieret"); } catch { toast("Kunne ikke kopiere"); } },
+  logPdf: async () => {
+    toast("Laver PDF …"); const l = logs();
+    try { gemFil(await KlokkePdf.log({ navn: me.navn, titel: `${dkDato(l.at(-1).dato)} til ${dkDato(l[0].dato)}`, rows: l.map((x) => ({ titel: x.titel || "Uden titel", linjer: logLinjer(x).slice(x.titel ? 1 : 0) })) }), `Søgte job ${dagIso()}.pdf`); } catch { toast("PDF'en kunne ikke laves. Prøv igen."); }
+  },
   findAdr: async () => {
     const q = $("#adrInp").value.trim(); if (q.length < 4) return toast("Skriv vej, nummer og by"); document.activeElement?.blur?.(); toast("Leder …");
     try { fund = (await call("/api/adresse", { kode, q })).fund; render(); } catch (e) { toast(e.message); }
@@ -613,7 +662,10 @@ document.addEventListener("click", (e) => {
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
   if (d.adr) { const f = fund?.[+d.adr]; if (!f) return; if (langt(f.pos, POS[9800]) > 70) return toast("Adressen er uden for Vendsyssel"); saetHjem(f.pos, f.navn); return toast("Adressen er gemt"); }
   if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.km = null; prefs.byOk = true; return bred() ? nySoegning() : (save("prefs", prefs), sync(), render()); }
-  if (d.st !== undefined) { setMark(cur, { status: d.st }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
+  if (d.kravn) return nytKrav({ n: Math.min(40, Math.max(1, (prefs.krav?.n || 2) + +d.kravn)) });
+  if (d.kravpr) return nytKrav({ pr: d.kravpr });
+  if (d.logv) { const [a, b] = d.logv.split(":"); setLog(cur, { [a]: b }); return drawSheet(); }
+  if (d.st !== undefined) { setMark(cur, { status: d.st, ...(SOGT.includes(d.st) && !marks[cur]?.log ? { log: nyLog(jobById(cur)) } : {}) }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
 });
@@ -628,7 +680,15 @@ document.addEventListener("input", (e) => {
   if (t.dataset.me) { me[t.dataset.me] = t.value; save("me", me); }
   if (t.id === "draft") setAi(cur, { draft: t.value });
 });
-document.addEventListener("change", (e) => { if (e.target.id === "km") { nytOmraade(); $("#km")?.focus({ preventScroll: true }); } if (e.target.id === "hjem" && POS[e.target.value]) saetHjem(e.target.value); if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
+document.addEventListener("change", (e) => {
+  const L = e.target.dataset.log;
+  if (e.target.id === "kravPaa") nytKrav({ paa: e.target.checked });
+  if (L) {
+    if (L === "dato" && !(e.target.value && e.target.value <= dagIso())) { e.target.value = marks[cur]?.log?.dato || dagIso(); return toast("Vælg en dato til og med i dag"); }
+    setLog(cur, { [L]: e.target.value.trim() }); const f = $("#logBoks p.s"), m = manglerI(marks[cur].log); if (f) f.textContent = m.length ? `Mangler: ${m.join(", ")}` : "Alt er udfyldt.";
+  }
+  if (e.target.dataset.logc) setLog(cur, { [e.target.dataset.logc]: e.target.checked });
+  if (e.target.id === "km") { nytOmraade(); $("#km")?.focus({ preventScroll: true }); } if (e.target.id === "hjem" && POS[e.target.value]) saetHjem(e.target.value); if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); if (e.key === "Enter" && e.target.id === "ordInp") DO.ordPlus(); if (e.key === "Enter" && e.target.id === "adrInp") DO.findAdr(); });
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });

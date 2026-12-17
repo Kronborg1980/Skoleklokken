@@ -29,4 +29,4 @@ export function passer(p, j) {
   const t = `${j.title} ${j.employer || ""} ${j.teaser || ""}`.toLowerCase();
   return j.br.some((b) => p.br.includes(b)) || p.ord.some((w) => t.includes(w));
 }
-export const nytBred = (f, iso) => ({ id: f.id, source: f.source, title: f.title, employer: f.employer, teaser: (f.teaser || "").slice(0, 160), url: f.url, zip: f.zip, deadline: f.deadline, readable: !!f.readable, sure: f.sure, bred: true, firstSeen: iso, lastSeen: iso, br: brancher(f), krav: krav(f) });
+export const nytBred = (f, iso) => ({ id: f.id, source: f.source, title: f.title, employer: f.employer, teaser: (f.teaser || "").slice(0, 160), url: f.url, zip: f.zip, deadline: f.deadline, tid: f.tid, readable: !!f.readable, sure: f.sure, bred: true, firstSeen: iso, lastSeen: iso, br: brancher(f), krav: krav(f) });

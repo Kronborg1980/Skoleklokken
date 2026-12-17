@@ -4,6 +4,7 @@ import { laesKrav, laesFag } from "./ai.mjs";
 import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS, isTeacherTitle } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
 import { adrKlar, adresseI, stedPos } from "./adr.mjs";
+import { kravBesked } from "./krav.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
 
@@ -14,7 +15,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, adr: j.adr || undefined, pos: j.pos || undefined, via: j.via, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, bred: j.bred || undefined, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, adr: j.adr || undefined, pos: j.pos || undefined, via: j.via, deadline: j.deadline, tid: j.tid || undefined, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -69,7 +70,7 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
       const dup = state.jobs[f.id] || byTitle.get(normTitle(f.title));
       if (dup) {
         dup.lastSeen = iso;
-        dup.zip ||= f.zip; dup.deadline ||= f.deadline; dup.teaser ||= f.teaser;
+        dup.zip ||= f.zip; dup.tid ||= f.tid; dup.deadline ||= f.deadline; dup.teaser ||= f.teaser;
         continue;
       }
       const j = { ...f, firstSeen: iso, lastSeen: iso, tries: 0, done: false };
@@ -132,7 +133,7 @@ export async function opdaterBred(env, bred, found, iso) {
   for (const f of found) {
     if (!f.zip || !ZIPS[f.zip]) continue;
     const dup = bred.jobs[f.id] || titler.get(normTitle(f.title) + f.zip);
-    if (dup) { dup.lastSeen = iso; dup.deadline ||= f.deadline; continue; }
+    if (dup) { dup.lastSeen = iso; dup.deadline ||= f.deadline; dup.tid ||= f.tid; continue; }
     const j = nytBred(f, iso); bred.jobs[j.id] = j; titler.set(normTitle(j.title) + j.zip, j);
   }
   for (const j of Object.values(bred.jobs)) if (j.deadline ? j.deadline < today : daysBetween(j.firstSeen.slice(0, 10), today) > 45) delete bred.jobs[j.id];
@@ -200,13 +201,15 @@ async function ring(env, jobs, push, downs, now) {
       const left = daysBetween(today, j.deadline);
       if (left >= 0 && left <= 2) msgs.push({ title: left === 0 ? "Sidste frist er i dag ⏰" : left === 1 ? "Fristen er i morgen ⏰" : "Fristen er om 2 dage ⏰", body: j.title, tag: "frist-" + j.id.slice(0, 50), url: `./#job=${encodeURIComponent(j.id)}`, ids: [], remind: j.id });
     }
-    for (const { ids, remind, ...payload } of msgs) {
+    const kb = kravBesked(s.krav, s.kravSendt, now, h); let kravSendt = s.kravSendt || [];
+    if (kb) { const { id, ...besked } = kb; msgs.push({ ...besked, ids: [], krav: id }); }
+    for (const { ids, remind, krav, ...payload } of msgs) {
       const r = await push(s.sub, payload);
-      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; if (remind) { reminded.add(remind); changed = true; } }
+      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; if (remind) { reminded.add(remind); changed = true; } if (krav) { kravSendt = [...kravSendt, krav].slice(-6); changed = true; } }
       else if (r.state === "expired") { expired = true; break; }
       else console.error("push", r.detail); // prøves igen ved næste tjek
     }
     if (expired) await env.KV.delete(name);
-    else if (changed) await env.KV.put(name, JSON.stringify({ ...s, reminded: [...reminded].filter((i) => alive.has(i)), notified: [...seen].filter((i) => alive.has(i)) }));
+    else if (changed) await env.KV.put(name, JSON.stringify({ ...s, kravSendt, reminded: [...reminded].filter((i) => alive.has(i)), notified: [...seen].filter((i) => alive.has(i)) }));
   }
 }
