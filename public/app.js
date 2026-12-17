@@ -2,22 +2,30 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Telefonen kunne ikke gemme det"); } };
+const save = (k, v) => { stamp(k); try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Telefonen kunne ikke gemme det"); } };
 
-/* ---------- Tilstand: alt personligt bor kun på telefonen ---------- */
-let prefs = load("prefs", { zips: ["9800"] });
-let marks = load("marks", {});      // id → {status, skriv, skjult, job}
-let ai = load("ai", {});            // id → {match, coach, feedback, draft, tone}
-let own = load("own", []);          // job hun selv har lagt ind + uopfordrede
-let me = load("me", { navn: "", uddannelse: "Læreruddannet med linjefag i dansk, engelsk og tysk", erfaring: "", styrker: "", vigtigt: "", stil: "" });
+/* ---------- Tilstand. Uden login bor det kun på telefonen, med login følger det kontoen ---------- */
+const STD = { me: () => ({ navn: "", uddannelse: "Læreruddannet", erfaring: "", styrker: "", vigtigt: "", stil: "" }), prefs: () => ({ zips: ["9800"], fag: [] }), marks: () => ({}), ai: () => ({}), own: () => [], design: () => ({ tpl: "top", color: "#1d4f8c", cv: true }), foto: () => "", led: () => "regnbue", mail: () => ({ to: "", mode: "straks", on: false }) };
+let me, prefs, marks, ai, own, design, foto, mail;
+const SET = { me: (v) => (me = v), prefs: (v) => (prefs = v), marks: (v) => (marks = v), ai: (v) => (ai = v), own: (v) => (own = v), design: (v) => (design = v), foto: (v) => (foto = v), mail: (v) => (mail = v), led: (v) => (document.documentElement.dataset.led = v) };
+let stamps = load("t", {}), dirty = new Set(load("dirty", [])), konto = load("konto", null), kode = load("kode", ""), henter = false, flushT;
+function stamp(k) { // husk hvornår noget er ændret, så kontoen kan følge med
+  if (!STD[k] || henter) return;
+  stamps[k] = Date.now(); dirty.add(k);
+  try { localStorage.setItem("t", JSON.stringify(stamps)); localStorage.setItem("dirty", JSON.stringify([...dirty])); } catch {}
+  if (konto) { clearTimeout(flushT); flushT = setTimeout(flush, 12000); }
+}
+function indlaes() {
+  for (const k in STD) SET[k](load(k, null) ?? STD[k]());
+  if (!prefs.fag) { prefs.fag = ["Tysk", "Dansk", "Engelsk"]; prefs.byOk = true; }
+  for (const m of Object.values(marks)) if (!m.status) m.status = m.sogt ? "sogt" : m.gemt ? "gemt" : "";
+}
+indlaes();
+const adgang = () => !!(konto || kode);
 const AI_FELTER = ["navn", "uddannelse", "erfaring", "styrker", "vigtigt", "stil"]; // telefon, mail, adresse og foto sendes aldrig til AI'en
-let design = load("design", { tpl: "top", color: "#1d4f8c", cv: true }), foto = load("foto", ""), mail = load("mail", { to: "", mode: "straks", on: false });
-let kode = load("kode", "");
 let chat = { hjaelp: [], samtale: [] }, mode = "hjaelp", samtaleJob = null;
 let data = { jobs: [], sources: {}, zips: { 9800: "Hjørring" }, ai: false }, loaded = false, view = "job", sub = null, cur = null, installEvt = null;
 const lastVisit = load("visit", null);
-document.documentElement.dataset.led = load("led", "regnbue");
-for (const m of Object.values(marks)) if (!m.status) m.status = m.sogt ? "sogt" : m.gemt ? "gemt" : "";
 
 const STATUS = { gemt: "Gemt", sogt: "Søgt", samtale: "Til samtale", fik: "Fik jobbet 🎉" };
 const SKOLER = ["Hjørring Sydøstskole", "Hjørring Nordvestskole", "Hjørringskolen", "Hjørring Private Realskole", "Skolecenter Hirtshals", "Sindal Skolecenter", "Løkken-Vrå Skole", "Tårs Skole"];
@@ -32,17 +40,19 @@ async function call(path, body) {
   if (!r.ok) throw Object.assign(Error(d.error || "Noget gik galt. Prøv igen om lidt."), { status: r.status });
   return d;
 }
-const aiOn = () => data.ai && !!kode;
+const aiOn = () => data.ai && adgang();
 async function ask(task, extra = {}) {
   document.body.classList.add("busy");
-  try { return await call("/api/ai", { kode, task, profile: Object.fromEntries(AI_FELTER.map((k) => [k, me[k]])), ...extra }); }
-  catch (e) { if (e.status === 401) { kode = ""; save("kode", ""); } throw e; }
+  try { return await call("/api/ai", { kode, task, fag: prefs.fag, profile: Object.fromEntries(AI_FELTER.map((k) => [k, me[k]])), ...extra }); }
+  catch (e) { if (e.status === 401 && kode) { kode = ""; save("kode", ""); } throw e; }
   finally { document.body.classList.remove("busy"); }
 }
 const slim = (j) => ({ id: j.id, title: j.title, employer: j.employer, town: j.town, deadline: j.deadline, text: j.text, uop: j.uop });
 const jobById = (id) => data.jobs.find((j) => j.id === id) || own.find((j) => j.id === id) || marks[id]?.job;
 const wants = (j) => prefs.zips.includes(j.zip || "9800"); // alle fag er med
-const tysk = (j) => (j.mine || []).includes("Tysk");
+const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
+const mine = (j) => prefs.fag.filter((f) => jobFag(j).includes(f)); // dine fag, det vigtigste først
+const rang = (j) => { const i = prefs.fag.findIndex((f) => jobFag(j).includes(f)); return i < 0 ? 99 : i; };
 const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 2 ? "lige nu" : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} t. siden` : `for ${Math.round(m / 1440)} dage siden`; };
 const M = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
 function left(d) { const n = new Date(); return Math.round((Date.parse(d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5); }
@@ -62,8 +72,8 @@ function setMark(id, patch) { marks[id] = { status: "", ...marks[id], job: slimK
 const slimKeep = (j) => j && { ...j, text: undefined };
 function card(j) {
   const m = marks[j.id] || {}, a = ai[j.id]?.match, isNew = lastVisit && j.firstSeen > lastVisit && !m.status;
-  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...(j.mine || []).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(j.other || []).slice(0, 3).map((s) => `<span class="chip">${esc(s)}</span>`)].join("");
-  return `<button class="job glass ${j.level === "top" || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
+  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...mine(j).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...jobFag(j).filter((f) => !prefs.fag.includes(f)).slice(0, 3).map((s) => `<span class="chip">${esc(s)}</span>`)].join("");
+  return `<button class="job glass ${mine(j).length || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
 }
 function pushCard() {
   const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -75,16 +85,65 @@ function pushCard() {
     : `<ol class="trin"><li>Tryk på ikonet til venstre for webadressen øverst</li><li>Tryk på <b>Tilladelser</b> og så <b>Notifikationer</b></li><li>Vælg <b>Tillad</b>, og kom tilbage hertil</li></ol>`}${inst || `<button class="main" data-do="pushOn">Prøv igen</button>`}</div>`;
   return `<div class="card glass led"><h2>Få besked med det samme</h2><p class="s">Klokken ringer, når der kommer et nyt job til dig, og når en frist nærmer sig.</p><button class="main" data-do="pushOn">Tillad notifikationer</button>${installEvt ? `<button class="plain" style="width:100%;margin-top:6px" data-do="install">Installér som app</button>` : ""}</div>`;
 }
+/* ---------- Konto ---------- */
+const FAG = ["Tysk", "Dansk", "Engelsk", "Matematik", "Fysik/kemi", "Biologi", "Natur/teknologi", "Geografi", "Historie", "Samfundsfag", "Kristendom", "Idræt", "Musik", "Billedkunst", "Håndværk/design", "Madkundskab", "Fransk"];
+let brugere = null, loginToken = "";
+function kontoCard() {
+  if (!konto) return data.login ? `<div class="card glass led"><h2>Din egen profil</h2><p class="s">Log ind, så følger dine job, ansøgninger og fag med på alle dine enheder. Andre brugere kan ikke se dem i appen.</p>${googleKnap()}</div>` : `<div class="card glass"><h2>Login er ikke sat op</h2><p class="s">Den, der passer appen, skal sætte et klient-id ind under Kode og nøgler. Indtil da gemmes alt kun på telefonen.</p>${!data.kodeSat || kode ? `<button class="main" data-side="nogler">Sæt login op</button>` : ""}</div>`;
+  return `<div class="card glass"><h2>${esc(konto.name || "Din konto")}</h2><p class="s">${esc(konto.email)}</p><p class="s" style="margin-top:8px">Profil, billede og ansøgninger gemmes på din konto i appens database. Den, der passer appen, har adgang til databasen.</p><button style="width:100%;margin-top:14px" data-do="logud">Log ud</button><button class="plain" style="width:100%;margin-top:6px;color:var(--bad)" data-do="sletKonto">Slet min konto og alle data</button></div>
+    ${konto.admin ? `<div class="card glass"><h2>Brugere</h2><p class="s">Nye brugere skal kende invitationskoden første gang.</p>${brugere ? `<ul class="brugere">${brugere.map((u) => `<li><span><b>${esc(u.name || u.email)}</b><small>${esc(u.email)}</small></span>${u.id === konto.sub ? "<small>dig</small>" : `<button data-fjern="${esc(u.id)}">Fjern</button>`}</li>`).join("")}</ul>` : `<button style="width:100%;margin-top:12px" data-do="visBrugere">Vis brugere</button>`}</div>` : ""}`;
+}
+function nulstil() { henter = true; for (const k in STD) { localStorage.removeItem(k); SET[k](STD[k]()); } stamps = {}; dirty = new Set(); for (const k of ["t", "dirty", "visit"]) localStorage.removeItem(k); henter = false; indlaes(); }
+function modtag(srv, tider) { // serverens nyere felter ind på telefonen
+  henter = true;
+  for (const k in STD) if (k in srv && (tider[k] || 0) > (stamps[k] || 0)) { SET[k](srv[k]); save(k, srv[k]); stamps[k] = tider[k]; dirty.delete(k); }
+  henter = false; try { localStorage.setItem("t", JSON.stringify(stamps)); localStorage.setItem("dirty", JSON.stringify([...dirty])); } catch {}
+  indlaes();
+}
+function velkommen(d) {
+  const ejer = load("ejer", null);
+  if (ejer && ejer !== d.sub) nulstil(); // en anden persons telefon-data må aldrig blandes ind
+  else if (!ejer) for (const k in STD) { if (d.t[k]) { stamps[k] = 0; dirty.delete(k); } else if (localStorage.getItem(k) !== null) { stamps[k] ||= Date.now(); dirty.add(k); } }
+  konto = { sub: d.sub, email: d.email, name: d.name, admin: d.admin }; save("konto", konto); save("ejer", d.sub);
+  modtag(d.data, d.t);
+  if (!me.navn && d.name) { me.navn = d.name; save("me", me); } if (!me.email) { me.email = d.email; save("me", me); }
+  flush();
+}
+function afslut() { nulstil(); for (const k of ["konto", "ejer", "kode"]) localStorage.removeItem(k); location.replace("/"); }
+async function flush() {
+  clearTimeout(flushT); if (!konto || !dirty.size) return;
+  const nu = { me, prefs, marks, ai, own, design, foto, mail, led: document.documentElement.dataset.led }, sendt = {};
+  for (const k of dirty) sendt[k] = { v: nu[k], t: stamps[k] || Date.now() };
+  try {
+    const r = await call("/api/me/save", { data: sendt });
+    for (const k in sendt) if ((stamps[k] || 0) <= sendt[k].t) dirty.delete(k);
+    localStorage.setItem("dirty", JSON.stringify([...dirty]));
+    const ny = Object.entries(r.newer || {}); if (ny.length) { modtag(Object.fromEntries(ny.map(([k, x]) => [k, x.v])), Object.fromEntries(ny.map(([k, x]) => [k, x.t]))); render(); }
+  } catch (e) { if (e.status === 401) udlogget(); else { flushT = setTimeout(flush, 60000); if (e.status === 413) toast(e.message); } }
+}
+function udlogget() { konto = null; save("konto", null); toast("Du er logget ud. Log ind igen under Mig."); render(); }
+async function hentKonto() { if (!konto) return; try { const d = await call("/api/me"); modtag(d.data, d.t); konto.admin = d.admin; render(); flush(); } catch (e) { if (e.status === 401) udlogget(); } }
+async function faerdigLogin(k) {
+  try { const d = await call("/api/login/finish", { token: loginToken, kode: k || kode }); loginToken = ""; velkommen(d); if ($("#sheet").open) $("#sheet").close(); await refresh(); toast(`Hej ${(d.name || "").split(" ")[0] || "med dig"}! Du er logget ind.`); ringBell(); render(); autopilot(); if (sub) sync(); }
+  catch (e) {
+    if (e.status !== 403) return toast(e.message);
+    if ($("#inv")) return toast(e.message);
+    smallSheet(`<h2>Velkommen!</h2><p class="s" style="margin-top:6px">Første gang skal du bruge en invitationskode. Du får den af den, der har inviteret dig.</p><label class="f">Invitationskode<input id="inv" autocomplete="off" autocapitalize="off" style="margin-top:6px"></label><button class="main" style="margin-top:14px" data-do="inviter">Opret min profil</button>`);
+  }
+}
+
 /* ---------- Indstillinger og tjekliste ---------- */
 let side = null; // åben underside
 const felt = (k, t, h, big) => `<label class="f">${t}<small>${h}</small>${big ? `<textarea data-me="${k}">${esc(me[k])}</textarea>` : `<input data-me="${k}" value="${esc(me[k])}" autocomplete="${k === "navn" ? "name" : "off"}">`}</label>`;
 const SIDER = {
-  nogler: ["Kode og nøgler", () => setupCard()],
+  konto: ["Konto", () => kontoCard()],
+  fag: ["Dine fag", () => `<div class="card glass"><h2>Hvilke fag har du?</h2><p class="s">Dine fag lyser op på jobbene. Det første, du vælger, er det vigtigste og kommer øverst. Du får stadig alle lærerjob.</p><div class="grid">${FAG.map((f) => { const i = prefs.fag.indexOf(f); return `<button class="valg" data-fag="${esc(f)}" aria-pressed="${i >= 0}">${i === 0 ? "★ " : ""}${esc(f)}</button>`; }).join("")}</div>${prefs.fag.length ? `<p class="hint">★ ${esc(prefs.fag[0])} er vigtigst. Tryk på de andre fag for at fjerne eller tilføje dem.</p>` : ""}</div>`],
+  nogler: ["Kode og nøgler", () => data.kodeSat && !kode ? `<div class="card glass"><h2>Kode og nøgler</h2><p class="s">Skriv koden for at ændre nøglerne.</p>${unlock}</div>` : setupCard()],
   besked: ["Notifikationer", () => pushCard() + (sub ? `<div class="card glass"><h2>Virker det?</h2><p class="s">Send en prøve til denne telefon.</p><button class="main" data-do="proeve">Send en prøve</button></div>` : "")],
-  profil: ["Profil og CV", () => `<div class="card glass"><h2>Din profil</h2><p class="s">Jo mere du skriver her, jo mere lyder ansøgningerne som dig. Profilen gemmes kun på telefonen og sendes til Googles AI, når Klokken hjælper dig.</p>
+  profil: ["Profil og CV", () => `<div class="card glass"><h2>Din profil</h2><p class="s">Jo mere du skriver her, jo mere lyder ansøgningerne som dig. ${konto ? "Profilen gemmes på din konto" : "Profilen gemmes kun på telefonen"} og sendes til Googles AI, når Klokken hjælper dig.</p>
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
       ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
-  ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en. Det bliver på telefonen og sendes ikke til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
+  ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
   byer: ["Byer", () => `<div class="card glass"><h2>Hvor må jobbet ligge?</h2><p class="s">Vælg alle de byer, du gerne vil køre til.</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
   led: ["LED-farver", () => `<div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
@@ -94,9 +153,10 @@ const SIDER = {
 const punkter = () => [
   ["besked", "Appen ligger på hjemmeskærmen", !!standalone(), "Installér den, så virker beskeder bedst"],
   ["besked", "Notifikationer er slået til", !!sub, "Tryk for at give lov"],
-  ["nogler", "Familiens kode er valgt", !!(data.kodeSat && kode), "Låser AI og mail op"],
-  ["nogler", "AI er slået til", !!data.ai, "Mangler en Gemini-nøgle"],
-  ["byer", "Byer er valgt", load("prefs", null) !== null, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
+  ["konto", "Logget ind med Google", !!konto, data.login ? "Så følger din profil med på alle enheder" : "Skal først sættes op", !data.login],
+  ...(konto && !konto.admin ? [] : [["nogler", "Koden er valgt", !!data.kodeSat, "Låser AI, mail og login op"], ["nogler", "AI er slået til", !!data.ai, "Mangler en Gemini-nøgle"]]),
+  ["fag", "Dine fag er valgt", prefs.fag.length > 0, "Så lyser de rigtige job op"],
+  ["byer", "Byer er valgt", !!prefs.byOk, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
   ["profil", "Profilen er udfyldt", !!(me.navn?.trim() && me.erfaring?.trim()), me.navn?.trim() ? "Mangler erfaring" : "Mangler navn og erfaring"],
   ["ansog", "Telefon og mail til ansøgningen", !!(me.telefon?.trim() && me.email?.trim()), "Står øverst i PDF'en"],
   ["ansog", "Billede til ansøgningen", !!foto, "Gør ansøgningen personlig", true],
@@ -109,17 +169,17 @@ function tjekliste() {
     <ul class="tjek">${p.map(([s, t, ok, h, opt]) => `<li><button data-side="${s}" class="${ok ? "ok2" : ""}"><span class="flue">${ok ? `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>` : ""}</span><span><b>${t}</b>${ok ? "" : `<small>${esc(h)}${opt ? " · valgfrit" : ""}</small>`}</span></button></li>`).join("")}</ul>
     ${next ? `<button class="main" data-side="${next[0]}">Næste trin</button>` : ""}</div>`;
 }
-const migMenu = () => `<div class="card glass menu"><h2>Indstillinger</h2>${Object.entries(SIDER).map(([k, [t]]) => `<button data-side="${k}">${t}<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`).join("")}</div>`;
+const migMenu = () => `<div class="card glass menu"><h2>Indstillinger</h2>${Object.entries(SIDER).filter(([k]) => k !== "nogler" || !konto || konto.admin).map(([k, [t]]) => `<button data-side="${k}">${t}<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`).join("")}</div>`;
 function goSide(k) { side = k; if (history.state?.side) history.replaceState({ side: k }, ""); else history.pushState({ side: k }, ""); go("mig"); }
 addEventListener("popstate", (e) => { if ($("#sheet").open) $("#sheet").close(); side = e.state?.side && SIDER[e.state.side] ? e.state.side : null; if (view === "mig") go("mig"); });
 
 const VIEWS = {
   job() {
-    const r = { top: 0, god: 1, andre: 2 }, n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
-    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => tysk(b) - tysk(a) || (n[ai[a.id]?.match?.niveau] ?? 1.5) - (n[ai[b.id]?.match?.niveau] ?? 1.5) || r[a.level] - r[b.level] || (a.deadline || "9").localeCompare(b.deadline || "9"));
+    const n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
+    const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => rang(a) - rang(b) || (n[ai[a.id]?.match?.niveau] ?? 1.5) - (n[ai[b.id]?.match?.niveau] ?? 1.5) || (a.deadline || "9").localeCompare(b.deadline || "9"));
     const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
     const near = {}; for (const j of data.jobs) if (j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
-    for (const z in near) near[z].sort((a, b) => tysk(b) - tysk(a));
+    for (const z in near) near[z].sort((a, b) => rang(a) - rang(b));
     const nz = Object.keys(near), nn = nz.reduce((s, z) => s + near[z].length, 0);
     const nearCard = nn ? `<div class="card glass led"><h2>${nn === 1 ? "1 job" : nn + " job"} lige i nærheden</h2><p class="s">${esc(nz.map((z) => data.zips[z]).join(", "))}: ${esc(near[nz[0]][0].title)}${nn > 1 ? " m.fl." : ""}</p><button class="main" data-near="${nz.join(",")}">Vis og hold øje der også</button></div>` : "";
     const mgl = loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
@@ -144,35 +204,37 @@ const VIEWS = {
     ${c.length ? `<button class="plain" data-do="nyChat">Start forfra</button>` : ""}`;
   },
   mig() {
-    if (data.kodeSat && !kode) return lockCard() + migMenu();
+    if (data.kodeSat && !adgang()) return lockCard() + migMenu();
     return side ? `<button class="tilbage" data-do="migTilbage"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Indstillinger</button>` + SIDER[side][1]() : tjekliste() + migMenu();
   },
 };
+const googleKnap = () => `<a class="btn google" href="/api/login">Fortsæt med Google</a>`;
 const unlock = `<label class="f">Kode<input id="kode" type="password" autocomplete="current-password" style="margin-top:6px"></label><button class="main" data-do="kode">Lås op</button>`;
-const lockCard = () => `<div class="card glass led"><h2>Væk Klokkens hjerne</h2>${!loaded || (data.kodeSat && !kode) ? `<p class="s">Skriv familiens kode, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p>${unlock}` : `<p class="s">Sæt AI til, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><button class="main" data-do="opsaet">Sæt op nu</button>`}</div>`;
+const lockCard = () => `<div class="card glass led"><h2>Væk Klokkens hjerne</h2>${!loaded || (data.kodeSat && !adgang()) ? `<p class="s">${data.login ? "Log ind" : "Skriv invitationskoden"}, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p>${data.login ? googleKnap() : unlock}` : `<p class="s">Sæt AI til, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><button class="main" data-do="opsaet">Sæt op nu</button>`}</div>`;
 // Nøgler skrives her, sendes til serveren og vises aldrig igen
 function setupCard() {
-  if (!loaded || (data.kodeSat && !kode)) return "";
-  const done = data.ai && data.mail;
+  if (!loaded || (data.kodeSat && !adgang())) return "";
+  const done = data.ai && data.mail && data.login;
   const ok = (x) => x ? `<span class="chip ny">Virker</span>` : "";
   return `<details class="card glass ${done ? "" : "led"}" id="opsaet" ${done && side !== "nogler" ? "" : "open"}><summary><h2>${done ? "Nøgler" : "Sæt Klokken op"}</h2></summary>
-    ${data.kodeSat ? "" : `<label class="f">Vælg en kode<small>Mindst 6 tegn. I skal bruge den på begge telefoner.</small><input id="sKode" type="text" autocomplete="off" autocapitalize="off"></label>`}
+    ${data.kodeSat ? "" : `<label class="f">Vælg en kode<small>Mindst 6 tegn. Giv den kun til dem, der må bruge appen.</small><input id="sKode" type="text" autocomplete="off" autocapitalize="off"></label>`}
     <label class="f">Gemini-nøgle ${ok(data.ai)}<small>Til AI og dybdesøgning. Hent den på <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></small><input id="sGem" type="password" autocomplete="off" placeholder="${data.ai ? "Sæt en ny ind for at skifte" : ""}"></label>
     <label class="f">Gmail ${ok(data.mail)}<small>Adressen, der sendes job fra. Kan vente.</small><input id="sUser" type="email" autocomplete="off"></label>
     <label class="f">App-adgangskode<small>16 bogstaver fra <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>. Ikke din normale kode.</small><input id="sPass" type="password" autocomplete="off"></label>
+    <label class="f">Google-login, klient-id ${ok(data.login)}<small>Så kan flere logge ind med hver sin profil. <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Åbn Google Cloud</a>, vælg Opret → OAuth-klient-id → Webapplikation, og sæt denne adresse ind som godkendt omdirigerings-URI:</small><code>${location.origin}/</code><input id="sCid" type="text" autocomplete="off" autocapitalize="off" placeholder="….apps.googleusercontent.com"></label>
     <button class="main" data-do="gemSetup">Tjek og gem</button></details>`;
 }
 async function gemSetup() {
   const b = document.querySelector('[data-do="gemSetup"]'), v = (x) => $(x)?.value.trim() || "", k = data.kodeSat ? kode : v("#sKode");
   if (!data.kodeSat && k.length < 6) return toast("Vælg en kode på mindst 6 tegn");
-  if (data.kodeSat && !v("#sGem") && !v("#sUser") && !v("#sPass")) return toast("Sæt en nøgle ind først");
+  if (data.kodeSat && !v("#sGem") && !v("#sUser") && !v("#sPass") && !v("#sCid")) return toast("Sæt en nøgle ind først");
   b.disabled = true; b.textContent = "Tjekker …";
-  try { const r = await call("/api/setup", { kode: k, gemini: v("#sGem"), gmail: v("#sUser"), gmailKode: v("#sPass") }); kode = k; save("kode", k); Object.assign(data, r); ringBell(); document.activeElement?.blur?.(); gemt = true; render(); gemt = false; toast("Gemt! Der kan gå et minut, før det virker."); }
+  try { const r = await call("/api/setup", { kode: k, gemini: v("#sGem"), gmail: v("#sUser"), gmailKode: v("#sPass"), clientId: v("#sCid") }); kode = k; save("kode", k); Object.assign(data, r); ringBell(); document.activeElement?.blur?.(); gemt = true; render(); gemt = false; toast("Gemt! Der kan gå et minut, før det virker."); }
   catch (e) { toast(e.message); b.disabled = false; b.textContent = "Tjek og gem"; }
 }
 function mailCard() {
   if (!data.mail) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Først skal der en Gmail ind, som jobbene kan sendes fra.</p><button class="main" data-side="nogler">Sæt Gmail ind</button></div>`;
-  if (!kode) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Skriv familiens kode under Indstillinger, så kan du få job på mail.</p></div>`;
+  if (!adgang()) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Log ind først, så kan du få job på mail.</p></div>`;
   return `<div class="card glass"><h2>Job på mail</h2><p class="s">${mail.on ? `Jeg skriver til ${esc(mail.to)}.` : "Jeg sender dig jobbene, så de også ligger i indbakken."}</p>
     <label class="f">Din mail<input id="mailto" type="email" inputmode="email" autocomplete="email" value="${esc(mail.to || me.email)}" style="margin-top:6px"></label>
     <div class="grid">${[["straks", "Med det samme"], ["daglig", "Samlet hver morgen"]].map(([k, t]) => `<button class="valg" data-mm="${k}" aria-pressed="${mail.mode === k}">${t}</button>`).join("")}</div>
@@ -191,9 +253,9 @@ async function mailOn() {
   render();
 }
 function render() {
-  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass") && $("#view").contains(document.activeElement);
+  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv") && $("#view").contains(document.activeElement);
   if (!keep) {
-    const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open;
+    const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "sCid", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open;
     $("#view").innerHTML = VIEWS[view]();
     for (const i in ud) if ($("#" + i) && !gemt) $("#" + i).value = ud[i];
     if (aaben && $("#opsaet") && !gemt) $("#opsaet").open = true;
@@ -350,7 +412,7 @@ async function subscribe() {
 }
 async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Klokken er slået fra"); } catch (e) { toast(e.message); } render(); }
 let syncT, mailT;
-function sync() { if (mail.on && kode) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
+function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
 const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void b.getBoundingClientRect(); b.classList.add("ring"); };
 
 async function refresh() {
@@ -367,6 +429,10 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 
 /* ---------- Tryk ---------- */
 const DO = {
+  inviter: () => { const k = $("#inv").value.trim(); k ? faerdigLogin(k) : toast("Skriv koden"); },
+  visBrugere: async () => { try { brugere = (await call("/api/users", {})).users; render(); } catch (e) { toast(e.message); } },
+  logud: async () => { await flush(); if (dirty.size && !confirm("Noget er ikke gemt på kontoen endnu. Log ud alligevel?")) return; if (sub) await pushOff(); try { await call("/api/logout", {}); } catch (e) { return toast(e.message); } afslut(); },
+  sletKonto: async () => { if (!confirm("Slet kontoen, profilen og alle ansøgninger? Det kan ikke fortrydes.")) return; try { await call("/api/me/delete", {}); } catch (e) { return toast(e.message); } if (sub) await sub.unsubscribe().catch(() => {}); afslut(); },
   gemSetup, opsaet: () => { $("#sheet").close(); goSide("nogler"); }, migTilbage: () => history.state?.side ? history.back() : (side = null, go("mig")),
   proeve: async () => { try { await call("/api/push/test", { endpoint: sub.endpoint }); toast("Sendt! Kig øverst på skærmen."); } catch (e) { toast(e.message); } }, deep, mailOn, pdf: () => { if (!(ai[cur]?.draft || "").trim()) return toast("Skriv ansøgningen først"); designId = cur; drawDesign(true); }, tilbage: () => { cur = designId; drawSheet(); $("#sheet .sheet").scrollTop = 0; }, hent: () => outPdf(false), delPdf: () => outPdf(true),
   fotoVaek: () => { foto = ""; save("foto", ""); render(); },
@@ -393,11 +459,13 @@ document.addEventListener("click", (e) => {
   if (d.skole) return addSkole(d.skole);
   if (d.say) return say(d.say);
   if (d.mode) { mode = d.mode; return render(); }
+  if (d.fag) { prefs.fag = prefs.fag.includes(d.fag) ? prefs.fag.filter((x) => x !== d.fag) : [...prefs.fag, d.fag]; save("prefs", prefs); sync(); return render(); }
+  if (d.fjern) { const u = brugere.find((x) => x.id === d.fjern); if (confirm(`Fjern ${u?.email} og alle personens data?`)) call("/api/users/delete", { id: d.fjern }).then(() => { brugere = brugere.filter((x) => x.id !== d.fjern); render(); toast("Brugeren er fjernet"); }).catch((x) => toast(x.message)); return; }
   if (d.mm) { mail.mode = d.mm; save("mail", mail); if (mail.on) { sync(); toast("Gemt"); } return render(); }
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
-  if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; save("prefs", prefs); sync(); render(); return autopilot(); }
+  if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
-  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; save("prefs", prefs); sync(); return render(); }
+  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.byOk = true; save("prefs", prefs); sync(); return render(); }
   if (d.st !== undefined) { setMark(cur, { status: d.st }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
@@ -412,7 +480,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });
 addEventListener("appinstalled", () => { installEvt = null; render(); });
-document.addEventListener("visibilitychange", async () => { if (!document.hidden) { await refresh(); autopilot(); } });
+document.addEventListener("visibilitychange", async () => { if (document.hidden) return flush(); await refresh(); hentKonto(); autopilot(); });
 
 (async () => {
   render();
@@ -423,5 +491,8 @@ document.addEventListener("visibilitychange", async () => { if (!document.hidden
   // Giver hun lov i telefonens indstillinger, slår klokken sig selv til
   navigator.permissions?.query({ name: "notifications" }).then((p) => { p.onchange = async () => { if (p.state === "granted" && !sub) { try { await subscribe(); ringBell(); toast("Klokken er slået til 🔔"); } catch (e) { toast(e.message); } } render(); }; }).catch(() => {});
   await refresh(); save("visit", new Date().toISOString());
+  const g = new URLSearchParams(location.hash.slice(1));
+  if (g.get("id_token") || g.get("error")) { history.replaceState(null, "", "/"); if (g.get("id_token")) { loginToken = g.get("id_token"); await faerdigLogin(); } else toast("Login blev afbrudt"); return; }
+  hentKonto();
   const h = location.hash; openHash(h); if (!h) autopilot();
 })();

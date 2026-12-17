@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classify, isCandidate, isTeacherTitle, parseDate, wants, cleanPrefs, zipFromTown } from "../src/match.mjs";
+import { mine as dine, classify as raw, isCandidate, isTeacherTitle, parseDate, wants, cleanPrefs, zipFromTown } from "../src/match.mjs";
 
+const F = ["Tysk", "Dansk", "Engelsk"], classify = (j, t) => { const c = raw(j, t), mine = dine({ fag: F }, c); return { ...c, mine, level: mine.length ? "top" : c.fag.length ? "andre" : "god" }; };
 // Rigtige titler fra Hjørring-området
 const YES = ["Tysklærer til Snedsted Skole - fuld tid", "Kompetent tysklærer til Hjørring Sydøstskole", "Lærer til Strandby Skole", "Hjørringskolen søger lærer \"Stilling 1\"", "HJØRRING PRIVATE REALSKOLE SØGER EN LÆRER TIL TYSK OG MATEMATIK PR. 01.08.26", "HJØRRING PRIVATE REALSKOLE SØGER 2 LÆRERE TIL BARSELSVIKARIATER", "Lærervikariat til varetagelse af undervisning i matematik", "Hjørring Ungdomsskole søger timelønnet lærer til danskundervisning for unge udlændinge", "Hjørring Kommune søger engageret lærer til ny onlineundervisningsenhed", "Underviser i engelsk til VUC"];
 const NO = ["Kørelærer søges i Hjørring", "Hos os lærer du håndværket", "Salgselev - her lærer du det hele", "Udekørende servicemontør søger til Super Dæk Service i Hjørring", "Hjørringskolen søger pædagog \"stilling 2\"", "Sygeplejerske søges til Sygehjemmeplejen Hirtshals", "Beskæftigelsesmedarbejdere søges til to barselsvikariater i Jobcenter Hjørrings Integrationsteam", "Studiejob for sygeplejestuderende til ældrecentre", "Uddannelsesleder", "Skoleleder til Tårs Skole", "Pedel til Vrå Skole"];
@@ -33,7 +34,12 @@ test("datoer", () => {
 test("postnumre og valg", () => {
   assert.equal(zipFromTown("Hjørring"), "9800"); assert.equal(zipFromTown("Snedsted"), null);
   const p = cleanPrefs({ zips: ["9800", "1234"] });
-  assert.deepEqual(p, { zips: ["9800"] });
+  assert.deepEqual(p, { zips: ["9800"], fag: F });
   assert.ok(wants(p, { zip: "9800", level: "top" })); assert.ok(wants(p, { zip: null, level: "god" }));
   assert.ok(!wants(p, { zip: "9850", level: "top" })); assert.ok(wants(p, { zip: "9800", level: "andre" }), "alle fag er med"); assert.ok(!wants(p, { zip: "andet", level: "top" }));
+});
+
+test("hver bruger har sine egne fag, det første er vigtigst", () => {
+  const j = { mine: ["Dansk"], other: ["Musik"] }; assert.deepEqual(dine({ fag: ["Musik", "Dansk"] }, j), ["Musik", "Dansk"]); assert.deepEqual(dine({ fag: [] }, j), []);
+  assert.deepEqual(cleanPrefs({ fag: ["Musik", "Hacking", "Musik"] }).fag, ["Musik"]);
 });

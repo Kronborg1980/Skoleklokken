@@ -1,5 +1,5 @@
 // Selve agenten: hent → vurdér → gem → ring.
-import { classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
+import { mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
@@ -11,7 +11,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, mine: j.mine, other: j.other, level: j.level, sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, fag: jobFag(j), sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -100,14 +100,16 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
   return state;
 }
 
-export function message(jobs) {
+export function message(jobs, prefs = {}) {
+  jobs = [...jobs].sort((a, b) => rank(prefs, a) - rank(prefs, b));
   if (jobs.length > 3) return [{ title: `${jobs.length} nye lærerjob 🔔`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
   return jobs.map((j) => ({
-    title: j.level === "top" ? `Nyt job med ${list(j.mine)} 🔔` : "Nyt lærerjob 🔔",
+    title: mine(prefs, j).length ? `Nyt job med ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
     body: [j.title, [j.employer, ZIPS[j.zip]].filter(Boolean).join(", "), j.deadline ? `Frist ${+j.deadline.slice(8)}/${+j.deadline.slice(5, 7)}` : ""].filter(Boolean).join("\n").slice(0, 400),
     tag: j.id.slice(0, 60), url: `./#job=${encodeURIComponent(j.id)}`, actions: [{ action: "skriv", title: "Lav udkast" }, { action: "se", title: "Se jobbet" }], ids: [j.id],
   }));
 }
+const rank = (p, j) => { const i = (p.fag || []).findIndex((f) => jobFag(j).includes(f)); return i < 0 ? 99 : i; };
 const list = (a) => { const l = a.map((s) => s.toLowerCase()); return l.length > 1 ? l.slice(0, -1).join(", ") + " og " + l.at(-1) : l[0]; };
 
 async function ring(env, jobs, push, downs, now) {
@@ -120,8 +122,8 @@ async function ring(env, jobs, push, downs, now) {
     const seen = new Set(s.notified || []);
     const fresh = jobs.filter((j) => !seen.has(j.id) && wants(s.prefs, j));
     let changed = false, expired = false;
-    const msgs = message(fresh);
-    for (const k of downs) msgs.push({ title: "Skoleklokken har et problem", body: `Jeg har ikke kunnet læse ${SOURCE_NAMES[k]} i et døgn. Bed Lasse om at se på det.`, tag: "fejl-" + k, url: "./", ids: [] });
+    const msgs = message(fresh, { fag: ["Tysk", "Dansk", "Engelsk"], ...s.prefs });
+    for (const k of downs) msgs.push({ title: "Skoleklokken har et problem", body: `Jeg har ikke kunnet læse ${SOURCE_NAMES[k]} i et døgn. Skriv til den, der passer appen.`, tag: "fejl-" + k, url: "./", ids: [] });
     // Gemte job, hvor fristen nærmer sig
     const reminded = new Set(s.reminded || []);
     if (h >= 8 && h < 20) for (const j of jobs) {

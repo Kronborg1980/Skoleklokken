@@ -27,7 +27,7 @@ test("dagligt loft", async () => {
   const m = await mock("{}"); await m.env.KV.put("ai:" + new Date().toISOString().slice(0, 10), "120");
   assert.equal((await handleAi(m.env, { kode: "hemmelig", task: "match" })).status, 429); m.close();
 });
-test("coach skriver ikke for hende, og ukendt opgave afvises", () => { assert.match(buildPrompt("coach", {}, "").prompt, /Skriv den ikke for hende/); assert.equal(buildPrompt("x", {}, ""), null); });
+test("coach skriver ikke for hende, og ukendt opgave afvises", () => { assert.match(buildPrompt("coach", {}, "").prompt, /Skriv den ikke for ansøgeren/); assert.equal(buildPrompt("x", {}, ""), null); });
 test("påmindelse om frist på gemt job – én gang, ikke om natten", async () => {
   const kv = new KV(), sent = [], job = { id: "jb1", title: "Lærer", source: "kommune", zip: "9800", deadline: "2026-12-19", firstSeen: "2026-12-10T10:00:00Z", lastSeen: "2026-12-10T10:00:00Z", done: true, teacher: true, level: "top", mine: ["Tysk"], other: [] };
   await kv.put("state", JSON.stringify({ jobs: { jb1: job }, sources: {} }));
@@ -46,7 +46,7 @@ test("opsætning i appen: kode vælges én gang, nøgler tjekkes og lækker ikke
   const env = { KV: new KV(), AI_BASE: `http://localhost:${s.address().port}` }, g = { tryGmail: async () => {} }, key = "AIza" + "x".repeat(30);
   assert.equal((await setup(env, { kode: "kort" }, g)).status, 400); assert.equal(kodeSat(await withConfig(env)), false);
   status = 400; assert.equal((await setup(env, { kode: "familie1", gemini: key }, g)).status, 400); assert.equal(env.KV.m.has("cfg"), false); status = 200;
-  const r = await setup(env, { kode: "familie1", gemini: key }, g); assert.deepEqual(r.data, { ok: true, kodeSat: true, ai: true, mail: false });
+  const r = await setup(env, { kode: "familie1", gemini: key }, g); assert.deepEqual(r.data, { ok: true, kodeSat: true, ai: true, mail: false, login: false });
   assert.ok(aiReady(await withConfig(env))); assert.ok(!env.KV.m.get("cfg").includes("familie1"));
   assert.equal((await setup(env, { kode: "fremmed1", gemini: key }, g)).status, 401, "andre kan ikke overtage");
   assert.equal((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "min normale kode" }, g)).status, 400);

@@ -7,11 +7,11 @@ const OTHER_JOB = /pædagog(?!isk)|leder|sekretær|rengøring|pedel|servicemedar
 const TEACHING_TEXT = /læreruddann|uddannet (folkeskole)?lærer|linjefag|undervisningskompetence|lærerstilling|lærerkolleg|(ny|nye|en|to|tre|dygtig|engageret) lærere?(?![a-zæøå])/i;
 
 const DANSK_NOT = "(?!\\s+(friskole|kørekort|industri|statsborger|pas|overenskomst|lovgivning|sprog))";
-const S = (name, re, mine = false) => ({ name, re: new RegExp(`(^|[^${L}])(${re})`, "i"), mine });
+const S = (name, re) => ({ name, re: new RegExp(`(^|[^${L}])(${re})`, "i") });
 export const SUBJECTS = [
-  S("Tysk", "tysk(?!land)", true), // vigtigst, derfor først
-  S("Dansk", `dansk(?=lærer|undervis|faget|fag(?![${L}]))|dansk(?![${L}])${DANSK_NOT}`, true),
-  S("Engelsk", "engelsk", true),
+  S("Tysk", "tysk(?!land)"),
+  S("Dansk", `dansk(?=lærer|undervis|faget|fag(?![${L}]))|dansk(?![${L}])${DANSK_NOT}`),
+  S("Engelsk", "engelsk"),
   S("Matematik", "matematik"), S("Fysik/kemi", "fysik|kemi(?![a-zæøå])"), S("Biologi", "biologi"),
   S("Natur/teknologi", "natur/|naturfag|natur og teknologi|natur-"), S("Geografi", "geografi"), S("Historie", "historie(?![a-zæøå])"),
   S("Samfundsfag", "samfundsfag"), S("Kristendom", "kristendom"), S("Idræt", "idræt"), S("Musik", "musik"),
@@ -30,10 +30,7 @@ export function classify(job, text = "") {
   const all = `${job.title}\n${job.teaser || ""}\n${text}`;
   const teacher = !!job.teacher || isTeacherTitle(job.title) || (isCandidate(job) && TEACHING_TEXT.test(all));
   const found = SUBJECTS.filter((s) => s.re.test(all));
-  const mine = found.filter((s) => s.mine).map((s) => s.name);
-  const other = found.filter((s) => !s.mine).map((s) => s.name);
-  // top = nævner dansk/engelsk/tysk · god = ingen fag nævnt · andre = kun andre fag
-  return { teacher, mine, other, level: mine.length ? "top" : other.length ? "andre" : "god" };
+  return { teacher, fag: found.map((s) => s.name) };
 }
 
 export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn" };
@@ -42,9 +39,14 @@ export function zipFromTown(town) {
   return Object.keys(ZIPS).find((z) => t === ZIPS[z].toLowerCase() || t.startsWith(ZIPS[z].toLowerCase() + " ")) || null;
 }
 
+// Hvert job kender alle sine fag. Hvilke der er "dine", afgøres af den enkelte brugers valg – det første er vigtigst.
+export const FAG = SUBJECTS.map((s) => s.name);
+export const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
+export const mine = (prefs, j) => (prefs.fag || []).filter((f) => jobFag(j).includes(f));
+
 export function cleanPrefs(p = {}) {
   const zips = Array.isArray(p.zips) ? p.zips.map(String).filter((z) => ZIPS[z]) : [];
-  return { zips: zips.length ? [...new Set(zips)] : ["9800"] };
+  return { zips: zips.length ? [...new Set(zips)] : ["9800"], fag: Array.isArray(p.fag) ? [...new Set(p.fag.filter((f) => FAG.includes(f)))] : ["Tysk", "Dansk", "Engelsk"] };
 }
 export function wants(prefs, job) {
   return prefs.zips.includes(job.zip || "9800"); // alle fag er med

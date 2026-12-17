@@ -1,7 +1,7 @@
 // Opsætning inde fra appen. Nøgler gemmes i KV, sendes aldrig ud igen, og kan kun ændres med familiens kode.
 // Hemmeligheder sat i Cloudflare vinder altid over dem fra appen.
 import { checkKode, hashKode } from "./ai.mjs";
-const KEYS = ["GEMINI_API_KEY", "GMAIL_USER", "GMAIL_KODE", "KODE_HASH", "KODE_SALT"];
+const KEYS = ["GOOGLE_CLIENT_ID", "GEMINI_API_KEY", "GMAIL_USER", "GMAIL_KODE", "KODE_HASH", "KODE_SALT"];
 
 export async function withConfig(env) {
   const c = (await env.KV.get("cfg", "json")) || {}, e = Object.create(env);
@@ -27,6 +27,8 @@ export async function setup(raw, b, { tryGmail, now = new Date() }) {
     if (!r.ok) return fail(400, "Google afviste Gemini-nøglen. Kopiér den igen.");
     cfg.GEMINI_API_KEY = key;
   }
+  const cid = String(b.clientId || "").trim();
+  if (cid) { if (!/^\d+-[\w]+\.apps\.googleusercontent\.com$/.test(cid)) return fail(400, "Klient-id'et skal slutte på .apps.googleusercontent.com"); cfg.GOOGLE_CLIENT_ID = cid; }
   if (user || pass) {
     if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(user) || !pass) return fail(400, "Udfyld både Gmail og app-adgangskode");
     if (!/^[a-z]{16}$/i.test(pass)) return fail(400, "App-adgangskoden er 16 bogstaver fra Google, ikke din normale kode");
@@ -35,5 +37,5 @@ export async function setup(raw, b, { tryGmail, now = new Date() }) {
   }
   await raw.KV.put("cfg", JSON.stringify(cfg));
   const has = (k) => !!(raw[k] || cfg[k]);
-  return { status: 200, data: { ok: true, kodeSat: true, ai: has("GEMINI_API_KEY"), mail: has("GMAIL_USER") && has("GMAIL_KODE") } };
+  return { status: 200, data: { ok: true, kodeSat: true, ai: has("GEMINI_API_KEY"), mail: has("GMAIL_USER") && has("GMAIL_KODE"), login: has("GOOGLE_CLIENT_ID") } };
 }
