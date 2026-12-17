@@ -15,6 +15,8 @@ Jobagent, der leder efter lærerjob omkring 9800 Hjørring og ringer på telefon
 4. Åbn `https://skoleklokken.kronborgnielsen.workers.dev` på telefonen, føj til hjemmeskærm og tryk **Slå klokken til**.
 
 ## AI-delen
+**Nemmest:** åbn appen → Mig → Sæt Klokken op. Nøglerne tjekkes, gemmes i KV og vises aldrig igen. Alternativt kan de ligge som Secrets i Cloudflare (de vinder over appen):
+
 Læg to hemmeligheder ind i Cloudflare (Settings → Variables and Secrets, type Secret):
 - `GEMINI_API_KEY` – nøgle fra Google AI Studio
 - `APP_KODE` – en kode, familien selv finder på. Den låser AI-delen op i appen.

@@ -4,6 +4,7 @@ import { runAgent, cleanJob } from "./agent.mjs";
 import { cleanPrefs, ZIPS } from "./match.mjs";
 import { handleAi, aiReady, checkKode } from "./ai.mjs";
 import { mailReady, validMail, saveMail, stopMail, stopByToken, smtpSend } from "./mail.mjs";
+import { withConfig, setup, kodeSat } from "./setup.mjs";
 import { connect } from "cloudflare:sockets";
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
@@ -18,17 +19,18 @@ async function vapid(env) {
   if (!k) { k = await createVapidKeys(); await env.KV.put("vapid", JSON.stringify(k)); }
   return k;
 }
+const gmail = () => connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on", allowHalfOpen: false });
 const deps = (env) => ({
   now: new Date(),
   openBrowser: env.BROWSER ? () => puppeteer.launch(env.BROWSER) : null,
-  sendMail: mailReady(env) ? (m) => smtpSend(connect({ hostname: "smtp.gmail.com", port: 465 }, { secureTransport: "on", allowHalfOpen: false }), { user: env.GMAIL_USER.trim(), pass: env.GMAIL_KODE.replace(/\s/g, ""), ...m }) : null,
+  sendMail: mailReady(env) ? (m) => smtpSend(gmail(), { user: env.GMAIL_USER.trim(), pass: env.GMAIL_KODE.replace(/\s/g, ""), ...m }) : null,
   push: async (sub, payload) => sendWebPush(sub, await vapid(env), payload),
 });
 
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env) });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
   if (path === "/api/mail/afmeld") {
@@ -49,6 +51,7 @@ async function api(req, env, path) {
   try { body = await req.json(); } catch { return json({ error: "Ugyldig forespørgsel" }, 400); }
 
   if (path === "/api/ai") { const r = await handleAi(env, body); return json(r.data, r.status); }
+  if (path === "/api/setup") { const r = await setup(env.RAW || env, body, { tryGmail: (x) => smtpSend(gmail(), x) }); return json(r.data, r.status); }
   if (path === "/api/deep") {
     if (!aiReady(env)) return json({ error: "Dybdesøgning kræver, at AI er slået til" }, 503);
     const no = await checkKode(env, body); if (no) return json(no.data, no.status);
@@ -59,7 +62,7 @@ async function api(req, env, path) {
     return json({ ok: true, nye: Object.values(s.jobs).filter((j) => j.teacher && j.done && !before.includes(j.id)).length });
   }
   if (path === "/api/mail" || path === "/api/mail/stop") {
-    if (!mailReady(env)) return json({ error: "Mail er ikke slået til i Cloudflare endnu" }, 503);
+    if (!mailReady(env)) return json({ error: "Mail er ikke slået til endnu" }, 503);
     const no = await checkKode(env, body); if (no) return json(no.data, no.status);
     const to = String(body.to || "").trim(); if (!validMail(to)) return json({ error: "Tjek mailadressen" }, 400);
     if (path === "/api/mail/stop") { await stopMail(env, to); return json({ ok: true }); }
@@ -92,7 +95,7 @@ export default {
   async fetch(req, env) {
     const path = new URL(req.url).pathname;
     if (!path.startsWith("/api/")) return new Response("Findes ikke", { status: 404 });
-    try { return await api(req, env, path); } catch (e) { console.error("api", path, e); return json({ error: "Noget gik galt. Prøv igen om lidt." }, 500); }
+    try { const e = await withConfig(env); e.RAW = env; return await api(req, e, path); } catch (e) { console.error("api", path, e); return json({ error: "Noget gik galt. Prøv igen om lidt." }, 500); }
   },
-  async scheduled(_e, env, ctx) { ctx.waitUntil(runAgent(env, deps(env)).catch((e) => { console.error("agent", e); throw e; })); },
+  async scheduled(_e, env, ctx) { ctx.waitUntil(withConfig(env).then((e) => runAgent(e, deps(e))).catch((e) => { console.error("agent", e); throw e; })); },
 };

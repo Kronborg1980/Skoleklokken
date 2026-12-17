@@ -106,7 +106,7 @@ const VIEWS = {
   mig() {
     const f = (k, t, h, big) => `<label class="f">${t}<small>${h}</small>${big ? `<textarea data-me="${k}">${esc(me[k])}</textarea>` : `<input data-me="${k}" value="${esc(me[k])}" autocomplete="${k === "navn" ? "name" : "off"}">`}</label>`;
     const names = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet", deep: "Hele nettet" };
-    return (aiOn() ? "" : lockCard()) + `<div class="card glass"><h2>Din profil</h2><p class="s">Jo mere du skriver her, jo mere lyder ansøgningerne som dig. Profilen gemmes kun på telefonen og sendes til Googles AI, når Klokken hjælper dig.</p>
+    return (data.kodeSat && !kode ? lockCard() : data.ai ? "" : setupCard()) + `<div class="card glass"><h2>Din profil</h2><p class="s">Jo mere du skriver her, jo mere lyder ansøgningerne som dig. Profilen gemmes kun på telefonen og sendes til Googles AI, når Klokken hjælper dig.</p>
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
       ${f("navn", "Navn", "Som det skal stå i ansøgningen")}${f("uddannelse", "Uddannelse", "Linjefag og kurser", 1)}${f("erfaring", "Erfaring", "Skoler, klassetrin og opgaver", 1)}${f("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${f("vigtigt", "Det er vigtigt for mig", "Fx timer, klassetrin, afstand", 1)}${f("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>
     <div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en. Det bliver på telefonen og sendes ikke til AI'en.</p>
@@ -115,19 +115,40 @@ const VIEWS = {
     ${mailCard()}
     <div class="card glass"><h2>Hvor må jobbet ligge?</h2><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>
     <div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>
-    <div class="card glass"><h2>Her leder jeg</h2><ul class="kilder">${Object.entries(names).filter(([k]) => k !== "kommune" || data.sources.kommune).map(([k, n]) => { const s = data.sources[k]; return `<li class="${!s?.triedAt ? "nej" : s.failSince ? "fejl" : ""}"><span>${n}</span><span>${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses nu" : ago(s.okAt)}</span></li>`; }).join("")}</ul></div>${pushCard()}`;
+    <div class="card glass"><h2>Her leder jeg</h2><ul class="kilder">${Object.entries(names).filter(([k]) => k !== "kommune" || data.sources.kommune).map(([k, n]) => { const s = data.sources[k]; return `<li class="${!s?.triedAt ? "nej" : s.failSince ? "fejl" : ""}"><span>${n}</span><span>${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses nu" : ago(s.okAt)}</span></li>`; }).join("")}</ul></div>${data.ai ? setupCard() : ""}${pushCard()}`;
   },
 };
-const lockCard = () => `<div class="card glass led"><h2>Væk Klokkens hjerne</h2>${data.ai || !loaded ? `<p class="s">Skriv familiens kode, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><label class="f">Kode<input id="kode" type="password" autocomplete="current-password" style="margin-top:6px"></label><button class="main" data-do="kode">Lås op</button>` : `<p class="s">AI-delen mangler at blive slået til i Cloudflare. Jobsøgningen virker imens.</p>`}</div>`;
+const unlock = `<label class="f">Kode<input id="kode" type="password" autocomplete="current-password" style="margin-top:6px"></label><button class="main" data-do="kode">Lås op</button>`;
+const lockCard = () => `<div class="card glass led"><h2>Væk Klokkens hjerne</h2>${!loaded || (data.kodeSat && !kode) ? `<p class="s">Skriv familiens kode, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p>${unlock}` : `<p class="s">Sæt AI til, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><button class="main" data-do="opsaet">Sæt op nu</button>`}</div>`;
+// Nøgler skrives her, sendes til serveren og vises aldrig igen
+function setupCard() {
+  if (!loaded || (data.kodeSat && !kode)) return "";
+  const done = data.ai && data.mail;
+  const ok = (x) => x ? `<span class="chip ny">Virker</span>` : "";
+  return `<details class="card glass ${done ? "" : "led"}" id="opsaet" ${done || (view === "mig" && data.ai) ? "" : "open"}><summary><h2>${done ? "Nøgler" : "Sæt Klokken op"}</h2></summary>
+    ${data.kodeSat ? "" : `<label class="f">Vælg en kode<small>Mindst 6 tegn. I skal bruge den på begge telefoner.</small><input id="sKode" type="text" autocomplete="off" autocapitalize="off"></label>`}
+    <label class="f">Gemini-nøgle ${ok(data.ai)}<small>Til AI og dybdesøgning. Hent den på <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a></small><input id="sGem" type="password" autocomplete="off" placeholder="${data.ai ? "Sæt en ny ind for at skifte" : ""}"></label>
+    <label class="f">Gmail ${ok(data.mail)}<small>Adressen, der sendes job fra. Kan vente.</small><input id="sUser" type="email" autocomplete="off"></label>
+    <label class="f">App-adgangskode<small>16 bogstaver fra <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>. Ikke din normale kode.</small><input id="sPass" type="password" autocomplete="off"></label>
+    <button class="main" data-do="gemSetup">Tjek og gem</button></details>`;
+}
+async function gemSetup() {
+  const b = document.querySelector('[data-do="gemSetup"]'), v = (x) => $(x)?.value.trim() || "", k = data.kodeSat ? kode : v("#sKode");
+  if (!data.kodeSat && k.length < 6) return toast("Vælg en kode på mindst 6 tegn");
+  if (data.kodeSat && !v("#sGem") && !v("#sUser") && !v("#sPass")) return toast("Sæt en nøgle ind først");
+  b.disabled = true; b.textContent = "Tjekker …";
+  try { const r = await call("/api/setup", { kode: k, gemini: v("#sGem"), gmail: v("#sUser"), gmailKode: v("#sPass") }); kode = k; save("kode", k); Object.assign(data, r); ringBell(); document.activeElement?.blur?.(); gemt = true; render(); gemt = false; toast("Gemt! Der kan gå et minut, før det virker."); }
+  catch (e) { toast(e.message); b.disabled = false; b.textContent = "Tjek og gem"; }
+}
 function mailCard() {
-  if (!data.mail) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Mail mangler at blive slået til i Cloudflare.</p></div>`;
+  if (!data.mail) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Sæt Gmail ind under nøglerne her på siden, så kan jeg sende dig job.</p></div>`;
   if (!kode) return `<div class="card glass"><h2>Job på mail</h2><p class="s">Lås op med familiens kode øverst, så kan du få job på mail.</p></div>`;
   return `<div class="card glass"><h2>Job på mail</h2><p class="s">${mail.on ? `Jeg skriver til ${esc(mail.to)}.` : "Jeg sender dig jobbene, så de også ligger i indbakken."}</p>
     <label class="f">Din mail<input id="mailto" type="email" inputmode="email" autocomplete="email" value="${esc(mail.to || me.email)}" style="margin-top:6px"></label>
     <div class="grid">${[["straks", "Med det samme"], ["daglig", "Samlet hver morgen"]].map(([k, t]) => `<button class="valg" data-mm="${k}" aria-pressed="${mail.mode === k}">${t}</button>`).join("")}</div>
     <button class="main" data-do="mailOn">${mail.on ? "Gem og send listen igen" : "Send mig job på mail"}</button>${mail.on ? `<button class="plain" style="width:100%;margin-top:6px" data-do="mailOff">Stop mails</button>` : ""}</div>`;
 }
-let deepBusy = false;
+let deepBusy = false, gemt = false;
 async function deep() {
   if (deepBusy) return; deepBusy = true; document.body.classList.add("busy"); $("#bell").classList.add("busy"); $("#status").textContent = "Dykker ned i hele nettet …"; render();
   try { const r = await call("/api/deep", { kode }); await refresh(); toast(r.nye ? `Jeg fandt ${r.nye} ${r.nye === 1 ? "nyt job" : "nye job"}!` : "Hele nettet er gennemsøgt. Ingen nye denne gang."); } catch (e) { toast(e.message); }
@@ -140,8 +161,13 @@ async function mailOn() {
   render();
 }
 function render() {
-  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode") && $("#view").contains(document.activeElement);
-  if (!keep) $("#view").innerHTML = VIEWS[view]();
+  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass") && $("#view").contains(document.activeElement);
+  if (!keep) {
+    const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open;
+    $("#view").innerHTML = VIEWS[view]();
+    for (const i in ud) if ($("#" + i) && !gemt) $("#" + i).value = ud[i];
+    if (aaben && $("#opsaet") && !gemt) $("#opsaet").open = true;
+  }
   document.querySelectorAll("#nav button").forEach((b) => b.dataset.go === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (loaded && !$("#bell").classList.contains("busy")) { const n = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).length; $("#status").textContent = !data.lastRun ? "Gør mig klar til første tjek" : `${n ? (n === 1 ? "1 job til dig" : n + " job til dig") : "Holder øje"} · tjekket ${ago(data.lastRun)}`; }
 }
@@ -311,7 +337,7 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 
 /* ---------- Tryk ---------- */
 const DO = {
-  deep, mailOn, pdf: () => { if (!(ai[cur]?.draft || "").trim()) return toast("Skriv ansøgningen først"); designId = cur; drawDesign(true); }, tilbage: () => { cur = designId; drawSheet(); $("#sheet .sheet").scrollTop = 0; }, hent: () => outPdf(false), delPdf: () => outPdf(true),
+  gemSetup, opsaet: () => { $("#sheet").close(); go("mig"); }, deep, mailOn, pdf: () => { if (!(ai[cur]?.draft || "").trim()) return toast("Skriv ansøgningen først"); designId = cur; drawDesign(true); }, tilbage: () => { cur = designId; drawSheet(); $("#sheet .sheet").scrollTop = 0; }, hent: () => outPdf(false), delPdf: () => outPdf(true),
   fotoVaek: () => { foto = ""; save("foto", ""); render(); },
   mailOff: async () => { try { await call("/api/mail/stop", { kode, to: mail.to }); mail.on = false; save("mail", mail); toast("Du får ikke flere mails"); } catch (e) { toast(e.message); } render(); },
   pushOn, pushOff, uop: uopSheet, egen: egenSheet, mic, send: () => say($("#inp").value), luk: () => $("#sheet").close(), coach: doCoach, feedback: doFeedback,

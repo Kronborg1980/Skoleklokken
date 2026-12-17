@@ -38,3 +38,19 @@ test("påmindelse om frist på gemt job – én gang, ikke om natten", async () 
   console.error = e;
   assert.deepEqual(sent.filter((x) => /Frist/.test(x.title)).map((x) => x.title), ["Fristen er om 2 dage ⏰"]);
 });
+
+test("opsætning i appen: kode vælges én gang, nøgler tjekkes og lækker ikke", async () => {
+  const { setup, withConfig, kodeSat } = await import("../src/setup.mjs");
+  const { aiReady } = await import("../src/ai.mjs"), { mailReady } = await import("../src/mail.mjs");
+  let status = 200; const s = http.createServer((q, r) => { r.statusCode = status; r.end("{}"); }); await new Promise((ok) => s.listen(0, ok));
+  const env = { KV: new KV(), AI_BASE: `http://localhost:${s.address().port}` }, g = { tryGmail: async () => {} }, key = "AIza" + "x".repeat(30);
+  assert.equal((await setup(env, { kode: "kort" }, g)).status, 400); assert.equal(kodeSat(await withConfig(env)), false);
+  status = 400; assert.equal((await setup(env, { kode: "familie1", gemini: key }, g)).status, 400); assert.equal(env.KV.m.has("cfg"), false); status = 200;
+  const r = await setup(env, { kode: "familie1", gemini: key }, g); assert.deepEqual(r.data, { ok: true, kodeSat: true, ai: true, mail: false });
+  assert.ok(aiReady(await withConfig(env))); assert.ok(!env.KV.m.get("cfg").includes("familie1"));
+  assert.equal((await setup(env, { kode: "fremmed1", gemini: key }, g)).status, 401, "andre kan ikke overtage");
+  assert.equal((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "min normale kode" }, g)).status, 400);
+  assert.equal((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "abcd efgh ijkl mnop" }, { tryGmail: async () => { throw Error("Gmail afviste koden"); } })).status, 400);
+  assert.ok((await setup(env, { kode: "familie1", gmail: "a@gmail.com", gmailKode: "abcd efgh ijkl mnop" }, g)).data.mail); assert.ok(mailReady(await withConfig(env)));
+  assert.equal((await handleAi(await withConfig(env), { kode: "familie1", task: "ping" })).status, 200); s.close();
+});

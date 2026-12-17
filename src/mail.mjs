@@ -3,7 +3,7 @@ import { ZIPS, wants, cleanPrefs } from "./match.mjs";
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (s) => { const u = enc.encode(s); let o = ""; for (let i = 0; i < u.length; i += 3000) o += String.fromCharCode(...u.subarray(i, i + 3000)); return btoa(o); };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const mailReady = (env) => !!(env.GMAIL_USER && env.GMAIL_KODE && env.APP_KODE);
+export const mailReady = (env) => !!(env.GMAIL_USER && env.GMAIL_KODE && (env.APP_KODE || env.KODE_HASH));
 export const validMail = (s) => typeof s === "string" && s.length < 200 && /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(s);
 
 export function buildMime({ from, to, subject, html, text }) {
@@ -22,7 +22,7 @@ export async function smtpSend(socket, { user, pass, ...msg }) {
   const reply = async (want) => {
     for (;;) {
       const m = buf.match(/^(?:\d{3}-[^\n]*\n)*(\d{3}) [^\n]*\n/);
-      if (m) { buf = buf.slice(m[0].length); if (!want.includes(m[1])) throw Error(m[1] === "535" ? "Gmail afviste koden. Tjek GMAIL_USER og GMAIL_KODE." : `Mailserveren svarede ${m[1]}`); return; }
+      if (m) { buf = buf.slice(m[0].length); if (!want.includes(m[1])) throw Error(m[1] === "535" ? "Gmail afviste koden. Lav en ny app-adgangskode, og sæt den ind under Mig." : `Mailserveren svarede ${m[1]}`); return; }
       const { value, done } = await rd.read(); if (done) throw Error("Mailserveren svarede ikke"); buf += dec.decode(value, { stream: true });
     }
   };
@@ -30,6 +30,7 @@ export async function smtpSend(socket, { user, pass, ...msg }) {
   try {
     await reply(["220"]); await cmd("EHLO skoleklokken", "250");
     await cmd("AUTH PLAIN " + b64(`\0${user}\0${pass}`), "235");
+    if (!msg.to) return void await wr.write(enc.encode("QUIT\r\n")).catch(() => {}); // kun test af login
     await cmd(`MAIL FROM:<${user}>`, "250"); await cmd(`RCPT TO:<${msg.to}>`, "250", "251"); await cmd("DATA", "354");
     await cmd(buildMime({ from: user, ...msg }).replace(/\r\n\./g, "\r\n..") + "\r\n.", "250");
     await wr.write(enc.encode("QUIT\r\n")).catch(() => {});

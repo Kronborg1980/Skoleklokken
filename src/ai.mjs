@@ -48,7 +48,7 @@ async function gemini(env, body) {
     const r = await fetch(`${env.AI_BASE || "https://generativelanguage.googleapis.com"}/v1beta/models/${m}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000),
     }).catch((e) => ({ ok: false, status: e.name }));
-    if (!r.ok) { console.error("ai", m, r.status, r.text ? cut(await r.text(), 300) : ""); if (r.status === 429) err = "AI-kvoten er brugt for nu. Prøv igen senere."; if (r.status === 400 || r.status === 403) err = "AI-nøglen virker ikke. Tjek GEMINI_API_KEY i Cloudflare."; continue; }
+    if (!r.ok) { console.error("ai", m, r.status, r.text ? cut(await r.text(), 300) : ""); if (r.status === 429) err = "AI-kvoten er brugt for nu. Prøv igen senere."; if (r.status === 400 || r.status === 403) err = "AI-nøglen virker ikke. Sæt den ind igen under Mig."; continue; }
     const d = await r.json();
     const t = (d.candidates?.[0]?.content?.parts || []).filter((x) => x.text && !x.thought).map((x) => x.text).join("").trim();
     if (t) return t;
@@ -66,20 +66,23 @@ async function same(a, b) {
 }
 const fail = (status, error) => ({ status, data: { error } });
 
-export const aiReady = (env) => !!(env.GEMINI_API_KEY && env.APP_KODE);
+export const aiReady = (env) => !!(env.GEMINI_API_KEY && (env.APP_KODE || env.KODE_HASH));
+export const hashKode = async (kode, salt) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(salt + ":" + kode)))].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 // Returnerer en fejl, eller null når koden er rigtig
 export async function checkKode(env, b, now = new Date()) {
   const bad = "kode:" + now.toISOString().slice(0, 13), misses = +(await env.KV.get(bad)) || 0;
   if (misses >= 20) return fail(429, "For mange forkerte koder. Prøv igen om en time.");
-  if (!(await same(cut(b.kode, 200).trim(), env.APP_KODE.trim()))) { await env.KV.put(bad, String(misses + 1), { expirationTtl: 7200 }); return fail(401, "Forkert kode"); }
+  const k = cut(b.kode, 200).trim();
+  if (!env.APP_KODE && !env.KODE_HASH) return fail(503, "Vælg først en kode under Mig");
+  if (!(await (env.APP_KODE ? same(k, env.APP_KODE.trim()) : same(await hashKode(k, env.KODE_SALT), env.KODE_HASH)))) { await env.KV.put(bad, String(misses + 1), { expirationTtl: 7200 }); return fail(401, "Forkert kode"); }
   return null;
 }
 
 export async function handleAi(env, b, now = new Date()) {
-  if (!aiReady(env)) return fail(503, "AI er ikke slået til endnu. Læg GEMINI_API_KEY og APP_KODE ind i Cloudflare.");
   const no = await checkKode(env, b, now); if (no) return no;
   if (b.task === "ping") return { status: 200, data: { ok: true } };
+  if (!aiReady(env)) return fail(503, "AI er ikke slået til endnu. Sæt Gemini-nøglen ind under Mig.");
 
   const own = b.job && /^(egen|uop)-/.test(String(b.job.id));
   const text = b.job ? (own ? cut(b.job.text, 9000) : (await env.KV.get("text:" + cut(b.job.id, 400))) || "") : "";
