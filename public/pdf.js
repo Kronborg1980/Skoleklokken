@@ -36,7 +36,7 @@ const KlokkePdf = (() => {
         rect(0, 0, 64, 297, col); if (!first) return { x: 76, w: 118, y: 26 };
         let y = 24; if (d.foto) { await img(12, 18, 40, col, "#ffffff"); y = 72; }
         for (const l of wrap(me.navn || "Dit navn", 17, 46, true)) { text(l, 32, y, 17, { b: 1, c: "#ffffff", mid: 1 }); y += 7.5; }
-        y += 3; for (const l of wrap("Lærer", 11, 46)) { text(l, 32, y, 11, { c: mix(col, 0.8), mid: 1 }); y += 6; }
+        y += 3; if (d.rolle) for (const l of wrap(d.rolle, 11, 46)) { text(l, 32, y, 11, { c: mix(col, 0.8), mid: 1 }); y += 6; }
         y += 8; for (const c of contact) for (const l of wrap(c, 9.5, 48)) { text(l, 32, y, 9.5, { c: "#ffffff", mid: 1 }); y += 5.4; }
         return { x: 76, w: 118, y: 30 };
       }

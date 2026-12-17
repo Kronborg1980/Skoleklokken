@@ -23,7 +23,7 @@ export function serve() {
       if (u.pathname === "/find-job") {
         if (world.down.has("jobnet")) return send("<main><h1>Vi har tekniske problemer</h1></main>");
         const q = u.searchParams.get("searchString");
-        const list = q === "lærer" ? world.jobnet : [];
+        const list = q === "lærer" || !q ? world.jobnet : [];
         return send(`<main><h1></h1><div role="progressbar"><h2>\u200c</h2></div></main><script>
           const L=${JSON.stringify(list)};let n=0;
           const c=j=>'<li><div><div><a href="'+(j.ext||'/find-job/'+j.uuid+'?kilde=FindJob')+'"><h2>'+j.title+'</h2><p>'+j.employer+'</p></a><div>Ny</div></div><p>'+j.teaser+'</p><div><div><time>Frist: '+j.frist+'</time></div><div><span>Fuldtid</span></div><div><span>'+j.place+'</span></div><button>Kopiér annonce-ID</button><div><time>Publiceret '+j.pub+'</time></div></div></div></li>';

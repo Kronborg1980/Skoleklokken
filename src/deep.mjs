@@ -14,6 +14,10 @@ const prompt = (what, today) => `Dags dato er ${today}. Brug Google-søgning gru
 Området er ${AREA}. Kun rigtige, aktuelle opslag med ansøgningsfrist i dag eller senere (eller uden frist). Medtag ikke gamle opslag, kurser, pædagog-, leder- eller elevstillinger. Gæt aldrig. Find du intet, så svar [].
 Svar KUN med en JSON-liste: [{"title":"opslagets præcise titel","employer":"skole","town":"by","zip":"postnummer","deadline":"ÅÅÅÅ-MM-DD eller tom","url":"direkte link til selve opslaget"}]`;
 
+const bredPrompt = (p, today) => `Dags dato er ${today}. Brug Google-søgning grundigt (mange forskellige søgninger) og find LEDIGE job, der kan søges NU i eller tæt på ${p.zips.map((z) => ZIPS[z]).join(", ")}.
+Det skal være job inden for: ${[...p.br, ...p.ord].join(", ") || "alle brancher"}.${p.ufag ? " Kun job, der kan søges UDEN uddannelse." : ""} Kig også på butikkers, hotellers og firmaers egne jobsider. Ingen gamle opslag, og gæt aldrig. Find du intet, så svar [].
+Svar KUN med en JSON-liste: [{"title":"opslagets præcise titel","employer":"firma","town":"by","zip":"postnummer","deadline":"ÅÅÅÅ-MM-DD eller tom","url":"direkte link til selve opslaget"}]`;
+
 export function parseList(t) {
   const a = t.indexOf("["), b = t.lastIndexOf("]");
   if (a < 0 || b <= a) return null;
@@ -63,12 +67,12 @@ export async function verify(item, domains, now, get = fetch) {
   return { id, source: "deep", title: decode(String(item.title)).slice(0, 200), employer: String(item.employer || "").slice(0, 120), teaser: "", url, zip, deadline, sure, full: text };
 }
 
-export async function deepSearch(env, now, get = fetch) {
+export async function deepSearch(env, now, get = fetch, bredt = null) {
   const today = now.toISOString().slice(0, 10);
-  const runs = await Promise.allSettled(MISSIONS.map(async (m) => {
+  const runs = await Promise.allSettled((bredt ? ["job"] : MISSIONS).map(async (m) => {
     const r = await fetch(`${env.AI_BASE || "https://generativelanguage.googleapis.com"}/v1beta/models/${env.MODEL || "gemini-3.5-flash"}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" }, signal: AbortSignal.timeout(90000),
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt(m, today) }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 12000 } }),
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: bredt ? bredPrompt(bredt, today) : prompt(m, today) }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 12000 } }),
     });
     if (!r.ok) { console.error("dyb", r.status, (await r.text()).slice(0, 300)); throw Error(`Google-søgningen svarede ${r.status}`); }
     const c = (await r.json()).candidates?.[0], t = (c?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("");

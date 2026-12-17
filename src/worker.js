@@ -1,7 +1,8 @@
 import puppeteer from "@cloudflare/puppeteer";
 import { sendWebPush, createVapidKeys, validateSubscription } from "./web-push.mjs";
-import { runAgent, cleanJob } from "./agent.mjs";
-import { cleanPrefs, ZIPS } from "./match.mjs";
+import { runAgent, cleanJob, opdaterBred, laesNu } from "./agent.mjs";
+import { deepSearch } from "./deep.mjs";
+import { wants, cleanPrefs, ZIPS } from "./match.mjs";
 import { handleAi, aiReady, checkKode } from "./ai.mjs";
 import { mailReady, validMail, saveMail, stopMail, stopByToken, smtpSend } from "./mail.mjs";
 import { loginReady, startLogin, handleLogin, session } from "./login.mjs";
@@ -62,6 +63,27 @@ async function api(req, env, path) {
   body.bruger = (await session(env, req))?.sub || null;
   if (path === "/api/ai") { const r = await handleAi(env, body); return json(r.data, r.status); }
   if (path === "/api/setup") { const r = await setup(env.RAW || env, body, { tryGmail: (x) => smtpSend(gmail(), x) }); return json(r.data, r.status); }
+  if (path === "/api/bred") { // kun de job, der passer til personens valg
+    const p = cleanPrefs({ ...body.prefs, mode: "bred" }), b = (await env.KV.get("bred", "json")) || { jobs: {} };
+    const alle = Object.values(b.jobs), jobs = alle.filter((j) => wants(p, j)).sort((x, y) => y.firstSeen.localeCompare(x.firstSeen) || (x.krav === "nej" ? 0 : 1) - (y.krav === "nej" ? 0 : 1));
+    return json({ jobs: jobs.slice(0, 150).map(cleanJob), total: jobs.length, ialt: alle.length });
+  }
+  if (path === "/api/laes") {
+    const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
+    const r = await laesNu(env, String(body.id || ""), deps(env).openBrowser, new Date()); return json(r.data, r.status);
+  }
+  if (path === "/api/deep" && body.prefs?.mode === "bred") {
+    if (!aiReady(env)) return json({ error: "Dybdesøgning kræver, at AI er slået til" }, 503);
+    const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
+    const k = "dyb:" + (body.bruger || "kode"); if (await env.KV.get(k)) return json({ error: "Jeg har lige søgt hele nettet igennem. Prøv igen om en halv time." }, 429);
+    try {
+      const p = cleanPrefs(body.prefs), fund = await deepSearch(env, new Date(), fetch, p), b = (await env.KV.get("bred", "json")) || { jobs: {} }, før = Object.keys(b.jobs).length;
+      await opdaterBred(env, b, fund, new Date().toISOString());
+      for (const f of fund) if (f.full && b.jobs[f.id] && !b.jobs[f.id].txt) { await env.KV.put("text:" + f.id, f.full.slice(0, 9000), { expirationTtl: 150 * 86400 }); b.jobs[f.id].txt = 1; }
+      await env.KV.put("bred", JSON.stringify(b)); await env.KV.put(k, "1", { expirationTtl: 1800 });
+      return json({ ok: true, nye: Math.max(0, Object.keys(b.jobs).length - før) });
+    } catch (e) { console.error("dyb", e); return json({ error: String(e.message).slice(0, 140) }, 503); }
+  }
   if (path === "/api/deep") {
     if (!aiReady(env)) return json({ error: "Dybdesøgning kræver, at AI er slået til" }, 503);
     const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
@@ -77,7 +99,8 @@ async function api(req, env, path) {
     const to = String(body.to || "").trim(); if (!validMail(to)) return json({ error: "Tjek mailadressen" }, 400);
     if (path === "/api/mail/stop") { await stopMail(env, to); return json({ ok: true }); }
     const s = (await env.KV.get("state", "json")) || { jobs: {} };
-    try { const r = await saveMail(env, { ...body, to, ejer: body.bruger }, Object.values(s.jobs).filter((j) => j.done && j.teacher), deps(env).sendMail, new URL(req.url).origin); return r.error ? json(r, 429) : json({ ok: true }); }
+    const br = Object.values(((await env.KV.get("bred", "json")) || { jobs: {} }).jobs);
+    try { const r = await saveMail(env, { ...body, to, ejer: body.bruger }, [...Object.values(s.jobs).filter((j) => j.done && j.teacher), ...br], deps(env).sendMail, new URL(req.url).origin); return r.error ? json(r, 429) : json({ ok: true }); }
     catch (e) { console.error("mail", e); return json({ error: String(e.message).slice(0, 140) }, 502); }
   }
   if (path === "/api/push/subscribe") {
@@ -89,10 +112,11 @@ async function api(req, env, path) {
     const prefs = cleanPrefs(body.prefs);
     // Job, der allerede ligger i listen, giver ikke besked – kun nye (gælder også, når man tilføjer et postnummer)
     const s = (await env.KV.get("state", "json")) || { jobs: {} };
+    const since = old && JSON.stringify(old.prefs) === JSON.stringify(prefs) ? old.since : new Date().toISOString(); // alle slags job: kun dem, der kommer herefter
     const known = Object.values(s.jobs).filter((j) => j.done).map((j) => j.id);
-    await env.KV.put(key, JSON.stringify({ sub, prefs, ejer: body.bruger, follow: (Array.isArray(body.follow) ? body.follow : []).map((x) => String(x).slice(0, 400)).slice(0, 60), reminded: old?.reminded || [], notified: [...new Set([...(old?.notified || []), ...known])] }));
+    await env.KV.put(key, JSON.stringify({ sub, prefs, since, ejer: body.bruger, follow: (Array.isArray(body.follow) ? body.follow : []).map((x) => String(x).slice(0, 400)).slice(0, 60), reminded: old?.reminded || [], notified: [...new Set([...(old?.notified || []), ...known])] }));
     if (!old) {
-      const r = await deps(env).push(sub, { title: "Klokken er sat til 🔔", body: "Jeg ringer, så snart der er et nyt lærerjob til dig.", tag: "velkommen", url: "./" });
+      const r = await deps(env).push(sub, { title: "Klokken er sat til 🔔", body: "Jeg ringer, så snart der er et nyt job til dig.", tag: "velkommen", url: "./" });
       if (r.state !== "accepted") return json({ ok: true, warning: r.detail });
     }
     return json({ ok: true });

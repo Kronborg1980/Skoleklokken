@@ -1,3 +1,4 @@
+import { bredPrefs, passer } from "./bred.mjs";
 // Afgør om et opslag er et lærerjob, og hvilke fag der nævnes.
 const L = "a-zæøåéü";
 const NOT_TEACHER = new RegExp(`(køre|svømme|ride|danse|yoga|fitness)lærer|lærer(studerende|elev|ig)|(^|[^${L}])lærer\\s+(du|dig|vi|at|børn|børnene|eleverne|man)(?![${L}])`, "i");
@@ -33,7 +34,7 @@ export function classify(job, text = "") {
   return { teacher, fag: found.map((s) => s.name) };
 }
 
-export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn" };
+export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn", 9310: "Vodskov", 9320: "Hjallerup", 9330: "Dronninglund", 9340: "Asaa", 9352: "Dybvad", 9382: "Tylstrup", 9440: "Aabybro", 9460: "Brovst", 9490: "Pandrup", 9492: "Blokhus", 9493: "Saltum", 9970: "Strandby", 9981: "Jerup", 9982: "Ålbæk", 9990: "Skagen" };
 export function zipFromTown(town) {
   const t = String(town || "").trim().toLowerCase();
   return Object.keys(ZIPS).find((z) => t === ZIPS[z].toLowerCase() || t.startsWith(ZIPS[z].toLowerCase() + " ")) || null;
@@ -47,10 +48,13 @@ export const mine = (prefs, j) => (prefs.fag || []).filter((f) => jobFag(j).incl
 export const hoved = (prefs, j) => mine(prefs, j).filter((f) => !j.hoved || j.hoved.includes(f));
 
 export function cleanPrefs(p = {}) {
+  const bred = p.mode === "bred" ? bredPrefs(p) : {};
   const zips = Array.isArray(p.zips) ? p.zips.map(String).filter((z) => ZIPS[z]) : [];
-  return { zips: zips.length ? [...new Set(zips)] : ["9800"], fag: Array.isArray(p.fag) ? [...new Set(p.fag.filter((f) => FAG.includes(f)))] : ["Tysk", "Dansk", "Engelsk"] };
+  return { zips: zips.length ? [...new Set(zips)] : ["9800"], fag: Array.isArray(p.fag) ? [...new Set(p.fag.filter((f) => FAG.includes(f)))] : ["Tysk", "Dansk", "Engelsk"], ...bred };
 }
 export function wants(prefs, job) {
+  if (prefs.mode === "bred") return !!job.bred && passer(prefs, job);
+  if (job.bred) return false;
   return prefs.zips.includes(job.zip || "9800"); // alle fag er med
 }
 

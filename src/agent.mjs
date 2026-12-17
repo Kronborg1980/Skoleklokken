@@ -1,5 +1,6 @@
 // Selve agenten: hent → vurdér → gem → ring.
-import { laesFag } from "./ai.mjs";
+import { nytBred } from "./bred.mjs";
+import { laesKrav, laesFag } from "./ai.mjs";
 import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
 import { mailRound } from "./mail.mjs";
@@ -12,7 +13,7 @@ export const SOURCE_NAMES = { kommune: "Hjørring Kommune", laererjob: "lærerjo
 const MAIN_Q = ["lærer", "underviser", "tysk"], EXTRA_Q = ["skole", "engelsk", "vikar", "efterskole", "sprogcenter"]; // de ekstra skiftes, to ad gangen
 const hourDK = (d) => +new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Copenhagen" }).format(d);
 
-export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, fag: jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
+export const cleanJob = (j) => ({ id: j.id, title: j.title, employer: j.employer, url: j.url, zip: j.zip, town: ZIPS[j.zip] || null, deadline: j.deadline, firstSeen: j.firstSeen, br: j.br, krav: j.krav, teaser: j.bred ? j.teaser : undefined, readable: !!j.readable, fag: j.bred ? [] : jobFag(j), hoved: j.hoved, gerne: j.gerne, laest: !!j.txt, sure: j.sure, source: SOURCE_NAMES[j.source] });
 
 export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = {}) {
   const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
@@ -29,6 +30,7 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
   if (!env.JOBBANK_BASE) delete state.sources.kommune;
   let found = (await Promise.all([...(env.JOBBANK_BASE ? [run("kommune", () => fetchKommune(env))] : []), run("laererjob", () => fetchLaererjob(env, now))])).flat();
 
+  const bred = (await env.KV.get("bred", "json")) || { jobs: {} };
   let browser = null, page = null;
   const jn = src("jobnet"), h = hourDK(now);
   const jobnetDue = opt.jobnet ?? (h >= 6 && h < 23 && (!jn.triedAt || now - Date.parse(jn.triedAt) >= JOBNET_EVERY));
@@ -38,8 +40,9 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
         if (!openBrowser) throw Error("Browseren er ikke slået til i Cloudflare");
         browser = await openBrowser();
         page = await browser.newPage();
-        const q = (jn.q ||= {}), extra = [...EXTRA_Q].sort((a, b) => (q[a] || "").localeCompare(q[b] || "")).slice(0, 2);
-        const qs = [...MAIN_Q, ...extra].map((x) => ({ q: x, since: q[x] || null }));
+        const q = (jn.q ||= {}), extra = [...EXTRA_Q].sort((a, b) => (q[a] || "").localeCompare(q[b] || "")).slice(0, 1);
+        // Den tomme søgning giver alle job i området. Første gang hentes hele listen.
+        const qs = ["", ...MAIN_Q, ...extra].map((x) => ({ q: x, since: q[x] || null, max: x === "" && !q[x] ? 70 : 25 }));
         const jobs = await readJobnet(page, env, qs, now);
         for (const x of qs) q[x.q] = iso;
         return jobs;
@@ -49,6 +52,8 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
     // Hele nettet, én gang i døgnet om morgenen (eller når man beder om det)
     const dp = state.sources.deep;
     if (env.GEMINI_API_KEY && (opt.deep || (opt.jobnet === undefined && h >= 6 && (!dp?.triedAt || now - Date.parse(dp.triedAt) >= 20 * 3600e3)))) found = found.concat(await run("deep", () => deepSearch(env, now)));
+
+    if (jobnetDue) await opdaterBred(env, bred, found, iso);
 
     // Samme job kan ligge flere steder – behold ét, men lær af begge
     const byTitle = new Map(Object.values(state.jobs).map((j) => [normTitle(j.title), j]));
@@ -101,16 +106,57 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
   downs.forEach((k) => (src(k).alerted = true));
   await env.KV.put("state", JSON.stringify(state)); // gem før der ringes
 
-  await ring(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), push, downs, now);
-  if (sendMail) await mailRound(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), sendMail, now, h);
+  const alle = [...Object.values(state.jobs).filter((j) => j.done && j.teacher), ...Object.values(bred.jobs)];
+  await ring(env, alle, push, downs, now);
+  if (sendMail) await mailRound(env, alle, sendMail, now, h);
   return state;
 }
 
+export async function opdaterBred(env, bred, found, iso) {
+  const today = iso.slice(0, 10), titler = new Map(Object.values(bred.jobs).map((j) => [normTitle(j.title) + j.zip, j]));
+  for (const f of found) {
+    if (!f.zip || !ZIPS[f.zip]) continue;
+    const dup = bred.jobs[f.id] || titler.get(normTitle(f.title) + f.zip);
+    if (dup) { dup.lastSeen = iso; dup.deadline ||= f.deadline; continue; }
+    const j = nytBred(f, iso); bred.jobs[j.id] = j; titler.set(normTitle(j.title) + j.zip, j);
+  }
+  for (const j of Object.values(bred.jobs)) if (j.deadline ? j.deadline < today : daysBetween(j.firstSeen.slice(0, 10), today) > 45) delete bred.jobs[j.id];
+  if (env.GEMINI_API_KEY) {
+    const tvivl = Object.values(bred.jobs).filter((j) => j.krav === "måske" && !j.ai).slice(0, 240);
+    for (let i = 0; i < tvivl.length; i += 60) { const del = tvivl.slice(i, i + 60); try { await laesKrav(env, del); del.forEach((j) => (j.ai = 1)); } catch (e) { console.error("krav", e); break; } }
+  }
+  await env.KV.put("bred", JSON.stringify(bred));
+}
+
+// Læser ét opslag med det samme, når nogen åbner det
+export async function laesNu(env, id, openBrowser, now) {
+  const state = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} }, bred = (await env.KV.get("bred", "json")) || { jobs: {} };
+  const t = state.jobs[id], b = bred.jobs[id], j = t || b; if (!j) return { status: 404, data: { error: "Jobbet findes ikke længere" } };
+  let text = await env.KV.get("text:" + id);
+  if (!text || !j.txt) {
+    if (j.source === "jobnet" && !j.readable) return { status: 409, data: { error: "Opslaget ligger på firmaets egen side. Åbn det, og brug “Indsæt et job selv”, hvis du vil have hjælp." } };
+    const dk = "laes:" + now.toISOString().slice(0, 10), used = +(await env.KV.get(dk)) || 0;
+    if (j.source === "jobnet") { if (used >= 30) return { status: 429, data: { error: "Jeg har læst nok opslag i dag. Jeg læser flere i morgen." } }; await env.KV.put(dk, String(used + 1), { expirationTtl: 172800 }); }
+    let browser = null;
+    try {
+      const page = j.source === "jobnet" ? await (browser = await openBrowser()).newPage() : null;
+      const d = await fetchDetail(env, j, page, now); text = d.text; if (!text) throw Error("tomt"); if (d.deadline) j.deadline = d.deadline;
+    } catch (e) { console.error("læs", id, e); return { status: 502, data: { error: "Opslaget kunne ikke læses lige nu. Prøv igen om lidt." } }; }
+    finally { if (browser) await browser.close().catch(() => {}); }
+    await env.KV.put("text:" + id, text.slice(0, 9000), { expirationTtl: 150 * 86400 });
+  }
+  for (const x of [t, b]) if (x) x.txt = 1;
+  if (t && !t.hoved && env.GEMINI_API_KEY) try { Object.assign(t, await laesFag(env, t.title, text, FAG)); } catch (e) { console.error("fag", e); }
+  if (t) await env.KV.put("state", JSON.stringify(state)); if (b) await env.KV.put("bred", JSON.stringify(bred));
+  return { status: 200, data: { teacher: t ? cleanJob(t) : null, bred: b ? cleanJob(b) : null } };
+}
+
 export function message(jobs, prefs = {}) {
+  const bredt = prefs.mode === "bred";
   jobs = [...jobs].sort((a, b) => rank(prefs, a) - rank(prefs, b));
-  if (jobs.length > 3) return [{ title: `${jobs.length} nye lærerjob 🔔`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
+  if (jobs.length > 3) return [{ title: `${jobs.length} nye ${bredt ? "job" : "lærerjob"} 🔔`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
   return jobs.map((j) => ({
-    title: hoved(prefs, j).length ? `Nyt job med ${list(hoved(prefs, j))} 🔔` : mine(prefs, j).length ? `Nyt lærerjob, gerne ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
+    title: bredt ? "Nyt job 🔔" : hoved(prefs, j).length ? `Nyt job med ${list(hoved(prefs, j))} 🔔` : mine(prefs, j).length ? `Nyt lærerjob, gerne ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
     body: [j.title, [j.employer, ZIPS[j.zip]].filter(Boolean).join(", "), j.deadline ? `Frist ${+j.deadline.slice(8)}/${+j.deadline.slice(5, 7)}` : ""].filter(Boolean).join("\n").slice(0, 400),
     tag: j.id.slice(0, 60), url: `./#job=${encodeURIComponent(j.id)}`, actions: [{ action: "skriv", title: "Lav udkast" }, { action: "se", title: "Se jobbet" }], ids: [j.id],
   }));
@@ -126,7 +172,7 @@ async function ring(env, jobs, push, downs, now) {
     const s = await env.KV.get(name, "json");
     if (!s) continue;
     const seen = new Set(s.notified || []);
-    const fresh = jobs.filter((j) => !seen.has(j.id) && wants(s.prefs, j));
+    const fresh = jobs.filter((j) => !seen.has(j.id) && wants(s.prefs, j) && (!j.bred || j.firstSeen > (s.since || "")));
     let changed = false, expired = false;
     const msgs = message(fresh, { fag: ["Tysk", "Dansk", "Engelsk"], ...s.prefs });
     for (const k of downs) msgs.push({ title: "Skoleklokken har et problem", body: `Jeg har ikke kunnet læse ${SOURCE_NAMES[k]} i et døgn. Skriv til den, der passer appen.`, tag: "fejl-" + k, url: "./", ids: [] });

@@ -118,13 +118,13 @@ async function until(page, fn, test, ms) {
 // Nyeste først. Stopper når vi når opslag, der er ældre end sidste vellykkede tjek.
 export async function readJobnet(page, env, queries, now) {
   const all = new Map();
-  for (const { q, since } of queries) {
-    const url = `${JN(env)}/find-job?searchString=${encodeURIComponent(q)}&postalCode=9800&kmRadius=45&orderType=PublicationDate`;
+  for (const { q, since, max = 25 } of queries) {
+    const url = `${JN(env)}/find-job?${q ? `searchString=${encodeURIComponent(q)}&` : ""}postalCode=9800&kmRadius=45&orderType=PublicationDate`;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
     let r = await until(page, readResults, (v) => v.total === 0 || (v.total > 0 && v.cards.length > 0), 15000);
     if (!r || r.total === null) throw Error("Jobnet svarede ikke som ventet");
     if (r.total > 0 && !r.cards.length) throw Error("Jobnet har fået nyt design");
-    for (let i = 0; i < 25 && r.cards.length < r.total; i++) {
+    for (let i = 0; i < max && r.cards.length < r.total; i++) {
       const last = parseDate(r.cards.at(-1).published, now, "past");
       if (since && last && daysBetween(last, since.slice(0, 10)) > 2) break;
       const n = r.cards.length;

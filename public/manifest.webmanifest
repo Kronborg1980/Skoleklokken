@@ -1,6 +1,6 @@
 {
   "name": "Skoleklokken", "short_name": "Skoleklokken",
-  "description": "Ringer, når der er et nyt lærerjob",
+  "description": "Ringer, når der er et nyt job",
   "id": "/", "start_url": "./", "scope": "./", "display": "standalone", "lang": "da",
   "background_color": "#0a0c1f", "theme_color": "#0a0c1f",
   "icons": [

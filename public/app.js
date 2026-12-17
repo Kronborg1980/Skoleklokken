@@ -18,9 +18,13 @@ function stamp(k) { // husk hvornår noget er ændret, så kontoen kan følge me
 function indlaes() {
   for (const k in STD) SET[k](load(k, null) ?? STD[k]());
   if (!prefs.fag) { prefs.fag = ["Tysk", "Dansk", "Engelsk"]; prefs.byOk = true; }
+  if (!prefs.mode && prefs.fag.length) prefs.mode = "laerer";
   for (const m of Object.values(marks)) if (!m.status) m.status = m.sogt ? "sogt" : m.gemt ? "gemt" : "";
 }
 indlaes();
+const BR = ["Rengøring", "Butik", "Lager", "Køkken og café", "Hotel og ferie", "Fabrik", "Omsorg", "Børn", "Kørsel og bud", "Kontor og service", "Ude og håndværk"];
+const bred = () => prefs.mode === "bred"; // alle slags job i stedet for kun lærerjob
+const soeg = () => [...(prefs.br || []), ...(prefs.ord || [])];
 const adgang = () => !!(konto || kode);
 const AI_FELTER = ["navn", "uddannelse", "erfaring", "styrker", "vigtigt", "stil"]; // telefon, mail, adresse og foto sendes aldrig til AI'en
 let chat = { hjaelp: [], samtale: [] }, mode = "hjaelp", samtaleJob = null;
@@ -43,25 +47,26 @@ async function call(path, body) {
 const aiOn = () => data.ai && adgang();
 async function ask(task, extra = {}) {
   document.body.classList.add("busy");
-  try { return await call("/api/ai", { kode, task, fag: prefs.fag, profile: Object.fromEntries(AI_FELTER.map((k) => [k, me[k]])), ...extra }); }
+  try { return await call("/api/ai", { kode, task, fag: bred() ? [] : prefs.fag, bredt: bred(), profile: Object.fromEntries(AI_FELTER.map((k) => [k, me[k]])), ...extra }); }
   catch (e) { if (e.status === 401 && kode) { kode = ""; save("kode", ""); } throw e; }
   finally { document.body.classList.remove("busy"); }
 }
 const slim = (j) => ({ id: j.id, title: j.title, employer: j.employer, town: j.town, deadline: j.deadline, text: j.text, uop: j.uop });
 const jobById = (id) => data.jobs.find((j) => j.id === id) || own.find((j) => j.id === id) || marks[id]?.job;
-const wants = (j) => prefs.zips.includes(j.zip || "9800"); // alle fag er med
+const wants = (j) => bred() ? !!j.bred : prefs.zips.includes(j.zip || "9800"); // alle fag er med
 const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
 const mine = (j) => prefs.fag.filter((f) => jobFag(j).includes(f)); // dine fag, det vigtigste først
+const bredChips = (j) => bred() && j.bred ? [...(j.br || []).map((x) => `<span class="chip ${(prefs.br || []).includes(x) ? "mine" : ""}">${esc(x)}</span>`), j.krav === "nej" ? `<span class="chip ny">Ingen uddannelse</span>` : j.krav === "måske" ? `<span class="chip">Tjek kravene</span>` : `<span class="chip">Kræver uddannelse</span>`].join("") : "";
 const staerk = (j) => mine(j).filter((f) => !j.hoved || j.hoved.includes(f)); // fag, skolen faktisk søger
 const rang = (j) => { const i = prefs.fag.indexOf(staerk(j)[0]), g = prefs.fag.indexOf(mine(j)[0]); return i >= 0 ? i : g >= 0 ? 50 + g : 99; };
 // Siger rent ud, hvad skolen søger, og om det vigtigste fag mangler
 function fagLinje(j) {
-  if (j.uop || !j.source) return "";
+  if (j.uop || !j.source || bred()) return "";
   const t = []; const og = (a) => a.map((x) => x.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " og $1");
   if (!j.laest) t.push("Opslaget er ikke læst helt igennem endnu."); else if (j.hoved?.length && !staerk(j).length) t.push(`Skolen søger ${og(j.hoved)}.`);
   return t.length ? `<p class="faglinje">${esc(t.join(" "))}</p>` : "";
 }
-const mangler = (j) => !j.uop && j.source && prefs.fag[0] && jobFag(j).length > 0 && !jobFag(j).includes(prefs.fag[0]);
+const mangler = (j) => !bred() && !j.uop && j.source && prefs.fag[0] && jobFag(j).length > 0 && !jobFag(j).includes(prefs.fag[0]);
 const matchOk = (j) => { const m = ai[j.id]?.match; return m && (m.laest || !j.source) ? m : null; }; // vurderinger lavet uden opslagets tekst tæller ikke
 const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 2 ? "lige nu" : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} t. siden` : `for ${Math.round(m / 1440)} dage siden`; };
 const M = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
@@ -82,8 +87,8 @@ function setMark(id, patch) { marks[id] = { status: "", ...marks[id], job: slimK
 const slimKeep = (j) => j && { ...j, text: undefined };
 function card(j) {
   const m = marks[j.id] || {}, a = matchOk(j), isNew = lastVisit && j.firstSeen > lastVisit && !m.status;
-  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...staerk(j).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(j.hoved || jobFag(j)).filter((f) => !prefs.fag.includes(f)).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`), ...mine(j).filter((f) => !staerk(j).includes(f)).map((s) => `<span class="chip gerne">gerne ${esc(s.toLowerCase())}</span>`), mangler(j) ? `<span class="chip ikke">${esc(prefs.fag[0])} nævnes ikke</span>` : ""].join("");
-  return `<button class="job glass ${staerk(j).length || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
+  const chips = [isNew ? `<span class="chip ny">Ny</span>` : "", a ? `<span class="chip niv">${esc(a.niveau)} match</span>` : "", m.status ? `<span class="chip">${STATUS[m.status]}</span>` : "", ...(bred() ? [] : staerk(j)).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(bred() ? [] : j.hoved || jobFag(j)).filter((f) => !prefs.fag.includes(f)).slice(0, 5).map((s) => `<span class="chip">${esc(s)}</span>`), ...(bred() ? [] : mine(j)).filter((f) => !staerk(j).includes(f)).map((s) => `<span class="chip gerne">gerne ${esc(s.toLowerCase())}</span>`), bredChips(j), mangler(j) ? `<span class="chip ikke">${esc(prefs.fag[0])} nævnes ikke</span>` : ""].join("");
+  return `<button class="job glass ${(!bred() && staerk(j).length) || a?.niveau === "stærkt" ? "led" : ""}" data-job="${esc(j.id)}">${chips ? `<span class="chips">${chips}</span>` : ""}<h2>${esc(j.title)}</h2><p class="meta">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}${a ? `<p class="dom">${esc(a.kort)}</p>` : ""}</button>`;
 }
 function pushCard() {
   const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -157,12 +162,16 @@ let side = null; // åben underside
 const felt = (k, t, h, big) => `<label class="f">${t}<small>${h}</small>${big ? `<textarea data-me="${k}">${esc(me[k])}</textarea>` : `<input data-me="${k}" value="${esc(me[k])}" autocomplete="${k === "navn" ? "name" : "off"}">`}</label>`;
 const SIDER = {
   konto: ["Konto", () => kontoCard()],
+  soeg: ["Hvad du søger", () => `<div class="card glass"><h2>Hvad leder du efter?</h2><div class="row"><button class="valg" data-type="laerer" aria-pressed="${!bred() && !!prefs.mode}">Lærerjob</button><button class="valg" data-type="bred" aria-pressed="${bred()}">Alle slags job</button></div>
+    ${bred() ? `<label class="sw"><span>Kun job uden krav om uddannelse</span><input type="checkbox" id="ufag" ${prefs.ufag === false ? "" : "checked"}></label></div>
+    <div class="card glass"><h2>Brancher</h2><p class="s">Vælg en eller flere. Vælger du ingen, får du alle.</p><div class="grid">${BR.map((b) => `<button class="valg" data-br="${esc(b)}" aria-pressed="${(prefs.br || []).includes(b)}">${esc(b)}</button>`).join("")}</div></div>
+    <div class="card glass"><h2>Egne søgeord</h2><p class="s">Fx hund, nat, frivillig eller et firmanavn.</p><div class="skriv" style="margin-top:12px"><input id="ordInp" autocomplete="off" aria-label="Søgeord"><button data-do="ordPlus" style="width:88px">Tilføj</button></div>${(prefs.ord || []).length ? `<div class="chips" style="margin-top:12px">${prefs.ord.map((o) => `<button class="chip mine" data-ordvaek="${esc(o)}" aria-label="Fjern ${esc(o)}">${esc(o)} ✕</button>`).join("")}</div>` : ""}` : `<p class="s" style="margin-top:12px">Dine fag vælger du under Dine fag.</p><button style="width:100%;margin-top:10px" data-side="fag">Vælg fag</button>`}</div>`],
   fag: ["Dine fag", () => `<div class="card glass"><h2>Hvilke fag har du?</h2><p class="s">Dine fag lyser op på jobbene. Det første, du vælger, er det vigtigste og kommer øverst. Du får stadig alle lærerjob.</p><div class="grid">${FAG.map((f) => { const i = prefs.fag.indexOf(f); return `<button class="valg" data-fag="${esc(f)}" aria-pressed="${i >= 0}">${i === 0 ? "★ " : ""}${esc(f)}</button>`; }).join("")}</div>${prefs.fag.length ? `<p class="hint">★ ${esc(prefs.fag[0])} er vigtigst. Tryk på de andre fag for at fjerne eller tilføje dem.</p>` : ""}</div>`],
   nogler: ["Kode og nøgler", () => data.kodeSat && !kode ? `<div class="card glass"><h2>Kode og nøgler</h2><p class="s">Skriv koden for at ændre nøglerne.</p>${unlock}</div>` : setupCard()],
   besked: ["Notifikationer", () => pushCard() + (sub ? `<div class="card glass"><h2>Virker det?</h2><p class="s">Send en prøve til denne telefon.</p><button class="main" data-do="proeve">Send en prøve</button></div>` : "")],
   profil: ["Profil og CV", () => `<div class="card glass"><h2>Din profil</h2><p class="s">Jo mere du skriver her, jo mere lyder ansøgningerne som dig. ${konto ? "Profilen gemmes på din konto" : "Profilen gemmes kun på telefonen"} og sendes til Googles AI, når Klokken hjælper dig.</p>
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
-      ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
+      ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", bred() ? "Kurser og beviser tæller også. Har du ingen, så lad det stå tomt" : "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", bred() ? "Hvor har du arbejdet, og hvad lavede du? Frivilligt arbejde og pasning tæller med" : "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", bred() ? "Fx timer, dag eller aften, afstand" : "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
   ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
   byer: ["Byer", () => `<div class="card glass"><h2>Hvor må jobbet ligge?</h2><p class="s">Vælg alle de byer, du gerne vil køre til.</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
@@ -175,7 +184,8 @@ const punkter = () => [
   ["besked", "Notifikationer er slået til", !!sub, "Tryk for at give lov"],
   ["konto", "Logget ind med Google", !!konto, data.login ? "Så følger din profil med på alle enheder" : "Skal først sættes op", !data.login],
   ...(konto && !konto.admin ? [] : [["nogler", "Koden er valgt", !!data.kodeSat, "Låser AI, mail og login op"], ["nogler", "AI er slået til", !!data.ai, "Mangler en Gemini-nøgle"]]),
-  ["fag", "Dine fag er valgt", prefs.fag.length > 0, "Så lyser de rigtige job op"],
+  bred() ? ["soeg", "Du har valgt, hvad du søger", soeg().length > 0, "Brancher eller egne ord"] : ["soeg", "Du har valgt, hvad du søger", !!prefs.mode, "Lærerjob eller alle slags job"],
+  ...(bred() ? [] : [["fag", "Dine fag er valgt", prefs.fag.length > 0, "Så lyser de rigtige job op"]]),
   ["byer", "Byer er valgt", !!prefs.byOk, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
   ["profil", "Profilen er udfyldt", !!(me.navn?.trim() && me.erfaring?.trim()), me.navn?.trim() ? "Mangler erfaring" : "Mangler navn og erfaring"],
   ["ansog", "Telefon og mail til ansøgningen", !!(me.telefon?.trim() && me.email?.trim()), "Står øverst i PDF'en"],
@@ -189,24 +199,31 @@ function tjekliste() {
     <ul class="tjek">${p.map(([s, t, ok, h, opt]) => `<li><button data-side="${s}" class="${ok ? "ok2" : ""}"><span class="flue">${ok ? `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>` : ""}</span><span><b>${t}</b>${ok ? "" : `<small>${esc(h)}${opt ? " · valgfrit" : ""}</small>`}</span></button></li>`).join("")}</ul>
     ${next ? `<button class="main" data-side="${next[0]}">Næste trin</button>` : ""}</div>`;
 }
-const migMenu = () => `<div class="card glass menu"><h2>Indstillinger</h2>${Object.entries(SIDER).filter(([k]) => k !== "nogler" || !konto || konto.admin).map(([k, [t]]) => `<button data-side="${k}">${t}<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`).join("")}</div>`;
+const migMenu = () => `<div class="card glass menu"><h2>Indstillinger</h2>${Object.entries(SIDER).filter(([k]) => (k !== "nogler" || !konto || konto.admin) && (k !== "fag" || !bred())).map(([k, [t]]) => `<button data-side="${k}">${t}<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`).join("")}</div>`;
 function goSide(k) { side = k; if (history.state?.side) history.replaceState({ side: k }, ""); else history.pushState({ side: k }, ""); go("mig"); }
 addEventListener("popstate", (e) => { if ($("#sheet").open) $("#sheet").close(); side = e.state?.side && SIDER[e.state.side] ? e.state.side : null; if (view === "mig") go("mig"); });
 
+let flere = 20;
+const dybKnap = () => aiOn() ? `<button class="dyb glass" data-do="deep" ${deepBusy ? "disabled" : ""}><b>${deepBusy ? "Dykker ned i hele nettet …" : "Dybdesøg nu"}</b><span>${deepBusy ? "Det tager op til et minut." : `Jeg søger på Google, ${bred() ? "firmaernes" : "skolernes"} egne sider og jobportaler, og tjekker hvert fund.`}</span></button>` : "";
+const valgKort = () => `<div class="card glass led"><h2>Hvad leder du efter?</h2><div class="veje"><button data-type="laerer"><b>Lærerjob</b><span>Vælg dine fag, så viser jeg de rigtige skoler først.</span></button><button data-type="bred"><b>Alle slags job</b><span>Butik, rengøring, lager, omsorg og meget mere. Også uden uddannelse.</span></button></div></div>`;
 const VIEWS = {
   job() {
     const n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
     const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => rang(a) - rang(b) || (n[matchOk(a)?.niveau] ?? 1.5) - (n[matchOk(b)?.niveau] ?? 1.5) || (a.deadline || "9").localeCompare(b.deadline || "9"));
     const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
-    const near = {}; for (const j of data.jobs) if (j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
+    const near = {}; for (const j of data.jobs) if (!bred() && j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
     for (const z in near) near[z].sort((a, b) => rang(a) - rang(b));
     const nz = Object.keys(near), nn = nz.reduce((s, z) => s + near[z].length, 0);
     const nearCard = nn ? `<div class="card glass led"><h2>${nn === 1 ? "1 job" : nn + " job"} lige i nærheden</h2><p class="s">${esc(nz.map((z) => data.zips[z]).join(", "))}: ${esc(near[nz[0]][0].title)}${nn > 1 ? " m.fl." : ""}</p><button class="main" data-near="${nz.join(",")}">Vis og hold øje der også</button></div>` : "";
     const mgl = loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
     const opsCard = mgl ? `<button class="ops glass" data-go="mig"><span><b>Opsætning mangler ${mgl} ting</b><small>Se tjeklisten</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` : "";
+    if (!prefs.mode) return valgKort() + pushCard();
+    if (bred()) return pushCard() + opsCard + `<button class="ops glass" data-side="soeg" style="border-color:var(--c3)"><span><b>${soeg().length ? esc(soeg().join(", ")) : "Alle brancher"}</b><small>${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"} · tryk for at ændre</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`
+      + (jobs.slice(0, flere).map(card).join("") || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
+      + (jobs.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${jobs.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
     return pushCard() + opsCard + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
-      + (aiOn() ? `<button class="dyb glass" data-do="deep" ${deepBusy ? "disabled" : ""}><b>${deepBusy ? "Dykker ned i hele nettet …" : "Dybdesøg nu"}</b><span>${deepBusy ? "Det tager op til et minut." : "Jeg søger på Google, skolernes egne sider og jobportaler, og tjekker hvert fund."}</span></button>` : "")
-      + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt et job selv</button></div>`;
+      + dybKnap()
+      + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
   mine() {
     const all = [...new Set([...own.map((j) => j.id), ...Object.keys(marks)])].filter((id) => (marks[id]?.status || own.some((o) => o.id === id)) && !marks[id]?.skjult && jobById(id));
@@ -216,9 +233,9 @@ const VIEWS = {
   chat() {
     if (!aiOn()) return lockCard();
     const c = chat[mode];
-    const sug = mode === "samtale" ? ["Start samtalen"] : ["Hvad gør en lærer-ansøgning god?", "Hvilket job skal jeg søge først?", "Hvad skal jeg spørge om til samtalen?"];
+    const sug = mode === "samtale" ? ["Start samtalen"] : [bred() ? "Hvordan skriver jeg en ansøgning uden uddannelse?" : "Hvad gør en lærer-ansøgning god?", "Hvilket job skal jeg søge først?", "Hvad skal jeg spørge om til samtalen?"];
     return `<div class="row"><button class="valg" data-mode="hjaelp" aria-pressed="${mode === "hjaelp"}">Spørg om alt</button><button class="valg" data-mode="samtale" aria-pressed="${mode === "samtale"}">Øv jobsamtale</button></div>
-    <div class="msgs">${c.length ? c.map((m) => `<div class="m ${m.role === "ai" ? "ai" : "du"}">${esc(m.text)}</div>`).join("") : `<div class="m ai">${mode === "samtale" ? `Jeg spiller skoleleder${samtaleJob ? ` for “${esc(samtaleJob.title)}”` : ""}. Svar, som du ville gøre det i virkeligheden. Du får ærlig feedback undervejs.` : `Hej${me.navn ? " " + esc(me.navn.split(" ")[0]) : ""}! Jeg kender dine job og din profil. Hvad skal vi have styr på?`}</div>`}<div id="tw"></div></div>
+    <div class="msgs">${c.length ? c.map((m) => `<div class="m ${m.role === "ai" ? "ai" : "du"}">${esc(m.text)}</div>`).join("") : `<div class="m ai">${mode === "samtale" ? `Jeg spiller ${bred() ? "chefen" : "skoleleder"}${samtaleJob ? ` for “${esc(samtaleJob.title)}”` : ""}. Svar, som du ville gøre det i virkeligheden. Du får ærlig feedback undervejs.` : `Hej${me.navn ? " " + esc(me.navn.split(" ")[0]) : ""}! Jeg kender dine job og din profil. Hvad skal vi have styr på?`}</div>`}<div id="tw"></div></div>
     ${c.length ? "" : `<div class="forslag" style="margin-bottom:12px">${sug.map((s) => `<button data-say="${esc(s)}">${esc(s)}</button>`).join("")}</div>`}
     <div class="skriv"><textarea id="inp" rows="1" placeholder="Skriv eller tal …" aria-label="Besked"></textarea>${"webkitSpeechRecognition" in window ? `<button id="mic" data-do="mic" aria-label="Tal" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>` : ""}<button data-do="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button></div>
     ${c.length ? `<button class="plain" data-do="nyChat">Start forfra</button>` : ""}`;
@@ -263,7 +280,7 @@ function mailCard() {
 let deepBusy = false, gemt = false;
 async function deep() {
   if (deepBusy) return; deepBusy = true; document.body.classList.add("busy"); $("#bell").classList.add("busy"); $("#status").textContent = "Dykker ned i hele nettet …"; render();
-  try { const r = await call("/api/deep", { kode }); await refresh(); toast(r.nye ? `Jeg fandt ${r.nye} ${r.nye === 1 ? "nyt job" : "nye job"}!` : "Hele nettet er gennemsøgt. Ingen nye denne gang."); } catch (e) { toast(e.message); }
+  try { const r = await call("/api/deep", { kode, prefs }); await refresh(); toast(r.nye ? `Jeg fandt ${r.nye} ${r.nye === 1 ? "nyt job" : "nye job"}!` : "Hele nettet er gennemsøgt. Ingen nye denne gang."); } catch (e) { toast(e.message); }
   deepBusy = false; document.body.classList.remove("busy"); $("#bell").classList.remove("busy"); render(); autopilot();
 }
 async function mailOn() {
@@ -280,7 +297,7 @@ function hilsen() {
 }
 function render() {
   hilsen();
-  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv,#invMail") && $("#view").contains(document.activeElement);
+  const keep = document.activeElement?.matches?.("[data-me],#inp,#kode,#sKode,#sGem,#sUser,#sPass,#sCid,#inv,#invMail,#ordInp") && $("#view").contains(document.activeElement);
   if (!keep) {
     const ud = Object.fromEntries(["sKode", "sGem", "sUser", "sPass", "sCid", "invMail", "mailto"].map((i) => [i, $("#" + i)?.value]).filter(([, v]) => v)), aaben = $("#opsaet")?.open, udg = $("#udgiv")?.open; // bliver åben, når man kommer tilbage fra Google
     $("#view").innerHTML = VIEWS[view]();
@@ -297,7 +314,7 @@ function go(v) { view = v; document.activeElement?.blur?.(); render(); scrollTo(
 function openJob(id, start) {
   const j = jobById(id); if (!j) return toast("Jobbet findes ikke længere");
   cur = id; drawSheet(); if (!$("#sheet").open) $("#sheet").showModal();
-  if (aiOn() && !matchOk(j) && !j.uop && (j.laest || !j.source)) doMatch(id);
+  if (aiOn() && !matchOk(j) && !j.uop) laesOgVurder(id);
   if (start && aiOn()) { setMark(id, { skriv: "ai", status: marks[id]?.status || "gemt" }); drawSheet(); if (!ai[id]?.draft) doDraft(); }
 }
 const busy = {};
@@ -309,7 +326,7 @@ function drawSheet() {
     <h2>${esc(j.title)}</h2><p class="s" style="margin-top:6px">${esc(where(j))}<br>${frist(j)}${tjek(j)}</p>${fagLinje(j)}
     <div class="row">${/^https?:/.test(j.url || "") ? `<a class="btn" href="${esc(j.url)}" target="_blank" rel="noopener">Se opslaget</a>` : ""}<button data-st="${st === "gemt" ? "" : "gemt"}" aria-pressed="${!!st}" class="valg" style="font-size:16px">${st ? "Gemt ♥" : "Gem"}</button></div>
     ${!aiOn() ? `<div style="margin-top:14px">${lockCard()}</div>` : `
-    ${j.uop ? "" : `<div class="box">${b.match ? thinking("Læser opslaget og din profil") : a.match ? `<div class="chips"><span class="chip niv">${esc(a.match.niveau)} match</span></div><p>${esc(a.match.kort)}</p><h3>Taler for</h3>${list(a.match.plus)}${a.match.minus?.length ? `<h3>Vær klar på</h3>${list(a.match.minus)}` : ""}<h3>Byg ansøgningen på</h3><p>${esc(a.match.vinkel)}</p><button class="plain" data-do="match" style="padding:0;margin-top:6px">Vurdér igen</button>` : j.source && !j.laest ? `<p class="s">Jeg vurderer jobbet, når jeg har læst hele opslaget. Det sker ved næste tjek af Jobnet.</p>` : `<p class="s">Skal jeg vurdere, om jobbet passer til dig?</p><button data-do="match" style="margin-top:10px">Vurdér jobbet</button>`}</div>`}
+    ${j.uop ? "" : `<div class="box">${b.match ? thinking("Læser hele opslaget og din profil") : a.match ? `<div class="chips"><span class="chip niv">${esc(a.match.niveau)} match</span></div><p>${esc(a.match.kort)}</p><h3>Taler for</h3>${list(a.match.plus)}${a.match.minus?.length ? `<h3>Vær klar på</h3>${list(a.match.minus)}` : ""}<h3>Byg ansøgningen på</h3><p>${esc(a.match.vinkel)}</p><button class="plain" data-do="match" style="padding:0;margin-top:6px">Vurdér igen</button>` : j.source && !j.laest ? `<p class="s">${esc(j.ulaeselig || "Jeg har ikke læst opslaget endnu.")}</p><button data-do="match" style="margin-top:10px">Læs og vurdér</button>` : `<p class="s">Skal jeg vurdere, om jobbet passer til dig?</p><button data-do="match" style="margin-top:10px">Vurdér jobbet</button>`}</div>`}
     <h3 style="font-size:20px;margin-top:24px">Hvem skriver?</h3>${a.match?.skriv_grund ? `<p class="s">${esc(a.match.skriv_grund)}</p>` : ""}
     <div class="veje"><button data-way="selv" aria-pressed="${way === "selv"}"><b>Drømmejob: jeg skriver selv</b><span>Klokken coacher, stiller spørgsmål og giver ærlig feedback.</span></button><button data-way="ai" aria-pressed="${way === "ai"}"><b>Klokken laver et udkast</b><span>Du retter til og sender selv.</span></button></div>
     ${way === "selv" ? `<div class="box">${b.coach ? thinking("Finder de gode spørgsmål") : a.coach ? `<h3 style="margin-top:0">Svar på dem for dig selv</h3>${list(a.coach.sporgsmaal)}<h3>Sådan kan den bygges</h3>${list(a.coach.disposition)}<h3>Det skal du svare på</h3>${list(a.coach.ord)}<h3>Undgå</h3><p>${esc(a.coach.undgaa)}</p>` : `<button data-do="coach" style="width:100%">Hjælp mig i gang</button>`}</div>` : ""}
@@ -318,7 +335,7 @@ function drawSheet() {
       ${way === "ai" ? `<p class="hint">Læs den igennem, og udfyld det, der står i [klammer].</p><div class="skriv" style="margin-top:10px"><textarea id="wish" rows="1" placeholder="Fx: mere om tysk, kortere slutning" aria-label="Hvad skal rettes?"></textarea><button data-do="ret" style="width:72px">Ret</button></div>` : ""}
       <button class="main" data-do="pdf" style="margin-top:12px">Lav flot PDF med billede</button>
       <div class="row"><button data-do="kopi">Kopiér</button>${navigator.share ? `<button data-do="del">Del</button>` : ""}<button data-do="feedback">Feedback</button></div>
-      ${b.feedback ? thinking("Læser som en skoleleder") : a.feedback ? `<div class="box"><h3 style="margin-top:0">Skolelederens indtryk</h3><p>${esc(a.feedback.indtryk)}</p><h3>Det virker</h3>${list(a.feedback.godt)}<h3>Ret det her</h3>${list(a.feedback.ret)}${a.feedback.stavefejl?.length ? `<h3>Stavefejl</h3>${list(a.feedback.stavefejl)}` : ""}</div>` : ""}` : ""}
+      ${b.feedback ? thinking("Læser som en leder") : a.feedback ? `<div class="box"><h3 style="margin-top:0">Lederens indtryk</h3><p>${esc(a.feedback.indtryk)}</p><h3>Det virker</h3>${list(a.feedback.godt)}<h3>Ret det her</h3>${list(a.feedback.ret)}${a.feedback.stavefejl?.length ? `<h3>Stavefejl</h3>${list(a.feedback.stavefejl)}` : ""}</div>` : ""}` : ""}
     <button style="width:100%;margin-top:18px" data-do="oev">Øv samtalen til jobbet</button>`}
     <h3>Hvor langt er du?</h3><div class="grid" style="margin-top:0">${Object.entries(STATUS).map(([k, t]) => `<button class="valg" data-st="${st === k ? "" : k}" aria-pressed="${st === k}">${t}</button>`).join("")}</div>
     <button class="plain" style="width:100%;margin-top:12px" data-do="skjul">${j.id.startsWith("egen-") || j.uop ? "Slet" : "Skjul jobbet"}</button></div>`;
@@ -330,6 +347,15 @@ async function think(id, key, fn) {
   (busy[id] ||= {})[key] = true; if (cur === id) drawSheet();
   try { setAi(id, await fn()); } catch (e) { toast(e.message); }
   busy[id][key] = false; if (cur === id) drawSheet(); render();
+}
+async function laesOgVurder(id) {
+  const j = jobById(id); if (j.source && !j.laest) {
+    if (j.ulaeselig || busy[id]?.match) return; (busy[id] ||= {}).match = true; if (cur === id) drawSheet();
+    try { const r = await call("/api/laes", { kode, id }), ny = bred() ? r.bred || r.teacher : r.teacher || r.bred, i = data.jobs.findIndex((x) => x.id === id); if (ny && i >= 0) data.jobs[i] = ny; else j.laest = true; }
+    catch (e) { j.ulaeselig = e.message; } busy[id].match = false;
+    if (j.ulaeselig) { if (cur === id) drawSheet(); return; }
+  }
+  return doMatch(id);
 }
 const doMatch = (id) => think(id, "match", async () => ({ match: { ...(await ask("match", { job: slim(jobById(id)) })).result, laest: true } }));
 const doCoach = () => { const id = cur; return think(id, "coach", async () => ({ coach: (await ask("coach", { job: slim(jobById(id)) })).result })); };
@@ -348,10 +374,10 @@ async function autopilot() {
 
 /* ---------- Små ark ---------- */
 function smallSheet(html) { cur = null; $("#sheet").innerHTML = `<div class="sheet"><button class="luk" data-do="luk" aria-label="Luk">✕</button>${html}</div>`; if (!$("#sheet").open) $("#sheet").showModal(); }
-const uopSheet = () => smallSheet(`<h2>Skriv uopfordret</h2><p class="s" style="margin-top:6px">Vælg en skole, så laver vi en kort, personlig henvendelse til skolelederen.</p><div class="grid" style="grid-template-columns:1fr">${SKOLER.map((s) => `<button class="valg" data-skole="${esc(s)}">${esc(s)}</button>`).join("")}</div><label class="f">En anden skole<input id="skole" style="margin-top:6px"></label><button class="main" style="margin-top:14px" data-do="skole">Gå i gang</button>`);
-const egenSheet = () => smallSheet(`<h2>Indsæt et job</h2><p class="s" style="margin-top:6px">Har du set et job på Jobindex, Facebook eller et andet sted? Kopiér teksten herind, så hjælper jeg med resten.</p><label class="f">Titel<input id="eT" style="margin-top:6px"></label><label class="f">Skole<input id="eS" style="margin-top:6px"></label><label class="f">Frist<input id="eF" type="date" style="margin-top:6px"></label><label class="f">Opslagets tekst<textarea id="eX" style="margin-top:6px;min-height:180px"></textarea></label><button class="main" style="margin-top:14px" data-do="gemEgen">Gem jobbet</button>`);
+const uopSheet = () => smallSheet(`<h2>Skriv uopfordret</h2><p class="s" style="margin-top:6px">${bred() ? "Skriv, hvor du gerne vil arbejde, så laver vi en kort, personlig henvendelse." : "Vælg en skole, så laver vi en kort, personlig henvendelse til skolelederen."}</p>${bred() ? "" : `<div class="grid" style="grid-template-columns:1fr">${SKOLER.map((s) => `<button class="valg" data-skole="${esc(s)}">${esc(s)}</button>`).join("")}</div>`}<label class="f">${bred() ? "Firma eller sted" : "En anden skole"}<input id="skole" style="margin-top:6px"></label><button class="main" style="margin-top:14px" data-do="skole">Gå i gang</button>`);
+const egenSheet = () => smallSheet(`<h2>Indsæt et job</h2><p class="s" style="margin-top:6px">Har du set et job på Jobindex, Facebook eller et andet sted? Kopiér teksten herind, så hjælper jeg med resten.</p><label class="f">Titel<input id="eT" style="margin-top:6px"></label><label class="f">${bred() ? "Firma" : "Skole"}<input id="eS" style="margin-top:6px"></label><label class="f">Frist<input id="eF" type="date" style="margin-top:6px"></label><label class="f">Opslagets tekst<textarea id="eX" style="margin-top:6px;min-height:180px"></textarea></label><button class="main" style="margin-top:14px" data-do="gemEgen">Gem jobbet</button>`);
 function addOwn(j) { const have = own.find((o) => o.uop && j.uop && o.employer === j.employer); if (!have) { own.unshift(j); save("own", own); } const id = (have || j).id; setMark(id, { skjult: false, status: marks[id]?.status || "gemt" }); render(); openJob(id); }
-const addSkole = (s) => s?.trim() ? addOwn({ id: "uop-" + Date.now(), title: `Uopfordret til ${s.trim()}`, employer: s.trim(), uop: true, firstSeen: new Date().toISOString() }) : toast("Skriv navnet på skolen");
+const addSkole = (s) => s?.trim() ? addOwn({ id: "uop-" + Date.now(), title: `Uopfordret til ${s.trim()}`, employer: s.trim(), uop: true, firstSeen: new Date().toISOString() }) : toast("Skriv navnet på stedet");
 
 /* ---------- Chat ---------- */
 async function say(t) {
@@ -397,7 +423,7 @@ async function readFoto(file) {
   } catch { return toast("Billedet kunne ikke læses. Prøv et andet."); }
   if (designId && $("#design")) drawDesign(); else { document.activeElement?.blur?.(); render(); }
 }
-const pdfData = () => { const j = jobById(designId); return { ...design, foto, me, job: j, text: ai[designId]?.draft || "" }; };
+const pdfData = () => { const rolle = bred() ? "" : "Lærer"; const j = jobById(designId); return { ...design, rolle, foto, me, job: j, text: ai[designId]?.draft || "" }; };
 async function drawDesign(top) {
   cur = null; const keep = top ? 0 : $("#sheet .sheet")?.scrollTop || 0;
   const T = [["top", "Topbånd"], ["side", "Sidebjælke"], ["klassisk", "Klassisk"], ["tavle", "Tavle"]], C = [["#1d4f8c", "Blå"], ["#0f6b5c", "Grøn"], ["#b3402e", "Teglrød"], ["#6a3fa0", "Lilla"], ["#b0306a", "Pink"], ["#2b2f3a", "Sort"]];
@@ -439,12 +465,17 @@ async function subscribe() {
   const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, follow: follow() }); sub = s; if (r.warning) toast(r.warning);
 }
 async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Klokken er slået fra"); } catch (e) { toast(e.message); } render(); }
+let nyT;
+function nySoegning() { save("prefs", prefs); sync(); render(); clearTimeout(nyT); nyT = setTimeout(refresh, 500); } // nye kriterier → ny liste
 let syncT, mailT;
 function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
 const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void b.getBoundingClientRect(); b.classList.add("ring"); };
 
 async function refresh() {
-  try { data = await call("/api/jobs"); loaded = true; render(); }
+  try {
+    const d = await call("/api/jobs"), b = bred() ? await call("/api/bred", { prefs }) : null;
+    data = b ? { ...d, jobs: b.jobs, ialt: b.ialt } : d; loaded = true; render();
+  }
   catch { $("#status").textContent = navigator.onLine ? "Kunne ikke hente job. Prøv igen." : "Ingen internet"; if (!loaded) render(); }
 }
 async function check() {
@@ -457,6 +488,8 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 
 /* ---------- Tryk ---------- */
 const DO = {
+  visFlere: () => { flere += 20; render(); },
+  ordPlus: () => { const w = $("#ordInp").value.toLowerCase().trim().slice(0, 30); if (w.length < 2) return toast("Skriv et søgeord"); $("#ordInp").value = ""; document.activeElement?.blur?.(); prefs.ord = [...new Set([...(prefs.ord || []), w])].slice(0, 12); nySoegning(); },
   inviter: () => { const k = $("#inv").value.trim(); k ? faerdigLogin(k) : toast("Skriv koden"); },
   visBrugere: async () => { try { const r = await call("/api/users", {}); brugere = r.users; inviterede = r.inviter; render(); } catch (e) { toast(e.message); } },
   delApp: () => navigator.share({ title: "Skoleklokken", text: "Du er inviteret til Skoleklokken. Åbn linket, og log ind med Google:", url: location.origin + "/" }).catch(() => {}),
@@ -471,7 +504,7 @@ const DO = {
   fotoVaek: () => { foto = ""; save("foto", ""); render(); },
   mailOff: async () => { try { await call("/api/mail/stop", { kode, to: mail.to }); mail.on = false; save("mail", mail); toast("Du får ikke flere mails"); } catch (e) { toast(e.message); } render(); },
   pushOn, pushOff, uop: uopSheet, egen: egenSheet, mic, send: () => say($("#inp").value), luk: () => $("#sheet").close(), coach: doCoach, feedback: doFeedback,
-  match: () => doMatch(cur), draft: () => doDraft(), skole: () => addSkole($("#skole").value),
+  match: () => { const j = jobById(cur); if (j) delete j.ulaeselig; return laesOgVurder(cur); }, draft: () => doDraft(), skole: () => addSkole($("#skole").value),
   ret: () => { const w = $("#wish").value.trim(); w ? doDraft(w) : toast("Skriv, hvad der skal ændres"); },
   install: async () => { installEvt.prompt(); const r = await installEvt.userChoice; if (r.outcome === "accepted") { installEvt = null; toast("Åbn Skoleklokken fra hjemmeskærmen, og tillad notifikationer der"); } render(); },
   kode: async () => { const el = [...document.querySelectorAll("#kode")].at(-1), k = el.value.trim(); if (!k) return; kode = k; try { await ask("ping"); save("kode", kode); el.blur(); toast("Klokken er vågen ✨"); ringBell(); if (cur && $("#sheet").open) drawSheet(); render(); autopilot(); } catch (e) { kode = ""; toast(e.message); } },
@@ -496,11 +529,18 @@ document.addEventListener("click", (e) => {
   if (d.fjern) { const u = brugere.find((x) => x.id === d.fjern); if (confirm(`Fjern ${u?.email} og alle personens data?`)) call("/api/users/delete", { id: d.fjern }).then(() => { brugere = brugere.filter((x) => x.id !== d.fjern); render(); toast("Brugeren er fjernet"); }).catch((x) => toast(x.message)); return; }
   if (d.kopi) { navigator.clipboard.writeText(d.kopi).then(() => { b.textContent = "Kopieret ✓"; setTimeout(() => (b.textContent = "Kopiér"), 2000); }).catch(() => toast("Hold fingeren på teksten for at kopiere")); return; }
   if (d.afinv) { call("/api/users/uninvite", { email: d.afinv }).then((r) => { inviterede = r.inviter; render(); toast("Invitationen er fjernet"); }).catch((x) => toast(x.message)); return; }
+  if (d.type) {
+    prefs.mode = d.type; flere = 20;
+    if (bred()) { prefs.ufag ??= true; prefs.br ||= []; prefs.ord ||= []; if (/^Læreruddannet$/.test(me.uddannelse.trim())) { me.uddannelse = ""; save("me", me); } } else if (!me.uddannelse.trim()) { me.uddannelse = "Læreruddannet"; save("me", me); }
+    nySoegning(); return view === "job" ? goSide(bred() ? "soeg" : "fag") : undefined;
+  }
+  if (d.br) { prefs.br = prefs.br?.includes(d.br) ? prefs.br.filter((x) => x !== d.br) : [...(prefs.br || []), d.br]; return nySoegning(); }
+  if (d.ordvaek) { prefs.ord = prefs.ord.filter((x) => x !== d.ordvaek); return nySoegning(); }
   if (d.mm) { mail.mode = d.mm; save("mail", mail); if (mail.on) { sync(); toast("Gemt"); } return render(); }
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
   if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
-  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.byOk = true; save("prefs", prefs); sync(); return render(); }
+  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.byOk = true; return bred() ? nySoegning() : (save("prefs", prefs), sync(), render()); }
   if (d.st !== undefined) { setMark(cur, { status: d.st }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
@@ -510,8 +550,8 @@ document.addEventListener("input", (e) => {
   if (t.dataset.me) { me[t.dataset.me] = t.value; save("me", me); }
   if (t.id === "draft") setAi(cur, { draft: t.value });
 });
-document.addEventListener("change", (e) => { if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
-document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); });
+document.addEventListener("change", (e) => { if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); if (e.key === "Enter" && e.target.id === "ordInp") DO.ordPlus(); });
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });
 addEventListener("appinstalled", () => { installEvt = null; render(); });

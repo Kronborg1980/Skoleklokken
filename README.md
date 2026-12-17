@@ -29,6 +29,9 @@ Dybdesøgning: hver morgen søger AI'en hele nettet med Google. Hvert fund åbne
 
 Højst 120 AI-kald om dagen. Uden login gemmes profil og ansøgninger kun på telefonen, med login på brugerens konto.
 
+## To slags søgning
+Hver bruger vælger under Mig → Hvad du søger: **Lærerjob** (fag) eller **Alle slags job** (brancher, egne ord, med/uden krav om uddannelse). Jobnet-turen henter alle opslag inden for 45 km og gemmer dem i KV `bred`; `src/bred.mjs` filtrerer pr. bruger.
+
 ## Login og brugere
 - Google-login kræver et OAuth-klient-id (Webapplikation) med omdirigerings-URI `https://skoleklokken.kronborgnielsen.workers.dev/`. Sættes ind i appen under Mig → Kode og nøgler.
 - Første konto bliver administrator. Nye brugere skal kende invitationskoden én gang.
