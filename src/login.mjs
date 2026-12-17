@@ -1,11 +1,14 @@
 // Google-login. Serveren tjekker Googles underskrift og laver sin egen session i en HttpOnly-cookie.
 // Nye brugere skal kende invitationskoden én gang. Hver bruger har sit eget dokument: user:<id>
 import { checkKode } from "./ai.mjs";
+import { validMail } from "./mail.mjs";
 const enc = new TextEncoder(), DAY = 86400, SES = "klokke_s", NON = "klokke_n";
 const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 const rnd = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+const erAdmin = async (env, u) => env.ADMIN_HASH ? (await sha(String(u.email || "").toLowerCase())) === env.ADMIN_HASH : !!u.admin;
+const inviter = async (env) => (await env.KV.get("inviter", "json")) || [];
 const cookie = (req, n) => (req.headers.get("Cookie") || "").split(/;\s*/).find((c) => c.startsWith(n + "="))?.slice(n.length + 1) || "";
 const setC = (n, v, age) => `${n}=${v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 export const loginReady = (env) => !!(env.GOOGLE_CLIENT_ID && (env.APP_KODE || env.KODE_HASH));
@@ -38,9 +41,11 @@ export async function session(env, req) {
   const t = cookie(req, SES); if (!/^[0-9a-f]{64}$/.test(t)) return null;
   const s = await env.KV.get("ses:" + (await sha(t)), "json"); if (!s) return null;
   const u = await env.KV.get("user:" + s.sub, "json");
-  return u ? { sub: s.sub, u } : null;
+  if (!u) return null;
+  u.admin = await erAdmin(env, u); // afgøres hver gang, ikke af det gemte
+  return { sub: s.sub, u };
 }
-export async function usersList(env) { const out = []; for (const { name } of (await env.KV.list({ prefix: "user:" })).keys) { const u = await env.KV.get(name, "json"); if (u) out.push({ id: name.slice(5), email: u.email, name: u.name, admin: !!u.admin }); } return out; }
+export async function usersList(env) { const out = []; for (const { name } of (await env.KV.list({ prefix: "user:" })).keys) { const u = await env.KV.get(name, "json"); if (u) out.push({ id: name.slice(5), email: u.email, name: u.name, admin: await erAdmin(env, u) }); } return out; }
 const pub = (x) => ({ sub: x.sub, email: x.u.email, name: x.u.name, admin: !!x.u.admin, data: x.u.data || {}, t: x.u.t || {} });
 
 // Svar: {status, data, cookies}
@@ -51,12 +56,13 @@ export async function handleLogin(env, req, path, b) {
     let g; try { g = await verifyGoogle(env, b.token, cookie(req, NON)); } catch (e) { console.error("login", e); return fail(401, "Login lykkedes ikke. Prøv igen."); }
     let u = await env.KV.get("user:" + g.sub, "json");
     if (!u) {
-      if (!b.kode) return fail(403, "Skriv invitationskoden for at oprette din profil", { nyBruger: true });
-      const no = await checkKode(env, b); if (no) return { status: 403, data: { ...no.data, nyBruger: true } };
+      const inviteret = (await inviter(env)).includes(g.email.toLowerCase()) || (await erAdmin(env, { email: g.email }));
+      if (!inviteret && !b.kode) return fail(403, "Skriv invitationskoden for at oprette din profil", { nyBruger: true });
+      const no = inviteret ? null : await checkKode(env, b); if (no) return { status: 403, data: { ...no.data, nyBruger: true } };
       const all = (await env.KV.list({ prefix: "user:" })).keys; if (all.length >= 30) return fail(429, "Der er ikke plads til flere profiler");
       u = { created: new Date().toISOString(), admin: all.length === 0, data: {}, t: {} };
     }
-    Object.assign(u, { email: g.email, name: g.name });
+    Object.assign(u, { email: g.email, name: g.name }); u.admin = await erAdmin(env, u);
     await env.KV.put("user:" + g.sub, JSON.stringify(u));
     const t = rnd(); await env.KV.put("ses:" + (await sha(t)), JSON.stringify({ sub: g.sub }), { expirationTtl: 180 * DAY });
     return { status: 200, data: pub({ sub: g.sub, u }), cookies: [setC(SES, t, 180 * DAY), setC(NON, "", 0)] };
@@ -83,7 +89,12 @@ export async function handleLogin(env, req, path, b) {
   };
   if (path === "/api/me/delete") { await wipe(me.sub); return { status: 200, data: { ok: true }, cookies: [setC(SES, "", 0)] }; }
   if (!me.u.admin) return fail(403, "Kun for administratoren");
-  if (path === "/api/users") return { status: 200, data: { users: await usersList(env) } };
-  if (path === "/api/users/delete") { if (b.id === me.sub || !/^\d+$/.test(String(b.id))) return fail(400, "Du kan ikke slette dig selv her"); await wipe(String(b.id)); return { status: 200, data: { ok: true } }; }
+  if (path === "/api/users") return { status: 200, data: { users: await usersList(env), inviter: await inviter(env) } };
+  if (path === "/api/users/invite" || path === "/api/users/uninvite") {
+    const m = String(b.email || "").trim().toLowerCase(), l = (await inviter(env)).filter((x) => x !== m);
+    if (path.endsWith("/invite")) { if (!validMail(m)) return fail(400, "Tjek mailadressen"); if (l.length >= 100) return fail(429, "Listen er fuld"); l.push(m); }
+    await env.KV.put("inviter", JSON.stringify(l)); return { status: 200, data: { inviter: l } };
+  }
+  if (path === "/api/users/delete") { if (b.id === me.sub || !/^\d+$/.test(String(b.id))) return fail(400, "Du kan ikke slette dig selv her"); const ud = await env.KV.get("user:" + b.id, "json"); await wipe(String(b.id)); if (ud) await env.KV.put("inviter", JSON.stringify((await inviter(env)).filter((x) => x !== ud.email.toLowerCase()))); return { status: 200, data: { ok: true } }; }
   return fail(404, "Findes ikke");
 }

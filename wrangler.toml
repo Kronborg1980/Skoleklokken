@@ -6,6 +6,9 @@ keep_vars = true
 keep_names = false   # ellers kan funktioner ikke køres inde på Jobnets side
 
 # Selve appen (public/) serveres af samme Worker
+[vars]
+ADMIN_HASH = "29bc226f697751292516a70271f46784843beaedcea7d41877825f76b7fb66d2"   # administratorens mail som SHA-256
+
 [assets]
 directory = "./public"
 

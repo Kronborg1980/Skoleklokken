@@ -37,3 +37,13 @@ test("nye skal have invitationskode, og brugere ser kun egne data", async () => 
   assert.equal(await session(x.env, x.req(b.c)), null); assert.equal(x.env.KV.m.has("mail:1"), false);
   await handleLogin(x.env, x.req(a.c), "/api/logout", {}); assert.equal(await session(x.env, x.req(a.c)), null); x.close();
 });
+
+test("administratoren bestemmes af mailen, og inviterede slipper for koden", async () => {
+  const x = await setup(); x.env.ADMIN_HASH = Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from("chef@x.dk"))).toString("hex");
+  const b = await x.login("22222", "b@x.dk", "invitation"); assert.equal(b.data.admin, false, "først, men ikke administrator");
+  const a = await x.login("11111", "Chef@x.dk"); assert.equal(a.status, 200); assert.equal(a.data.admin, true);
+  const go = (c, p, d) => handleLogin(x.env, x.req(c), p, d);
+  assert.equal((await go(b.c, "/api/users/invite", { email: "c@x.dk" })).status, 403); assert.equal((await go(a.c, "/api/users/invite", { email: "ikke en mail" })).status, 400);
+  assert.equal((await x.login("33333", "c@x.dk")).status, 403); await go(a.c, "/api/users/invite", { email: " C@x.dk " }); assert.equal((await x.login("33333", "c@x.dk")).status, 200);
+  await go(a.c, "/api/users/delete", { id: "33333" }); assert.equal((await x.login("33333", "c@x.dk")).status, 403, "fjernet bruger kan ikke bare komme igen"); x.close();
+});

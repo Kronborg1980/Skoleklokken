@@ -53,7 +53,7 @@ async function api(req, env, path) {
   let body;
   try { body = await req.json(); if (!body || typeof body !== "object") throw 0; } catch { return json({ error: "Ugyldig forespørgsel" }, 400); }
 
-  if (/^\/api\/(login\/finish|me\/(save|delete)|logout|users(\/delete)?)$/.test(path)) {
+  if (/^\/api\/(login\/finish|me\/(save|delete)|logout|users(\/(delete|invite|uninvite))?)$/.test(path)) {
     const r = await handleLogin(env, req, path, body), res = json(r.data, r.status);
     for (const c of r.cookies || []) res.headers.append("Set-Cookie", c);
     return res;
