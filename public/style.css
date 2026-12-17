@@ -131,3 +131,11 @@ dialog::backdrop{background:rgba(4,5,18,.72)}
 .farver{display:flex;justify-content:space-between;gap:8px;margin-top:14px}.farver button{width:48px;height:48px;min-height:48px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.35)}.farver button[aria-pressed=true]{outline:3px solid #fff;outline-offset:3px}
 .ark text{white-space:pre}
 summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:32px}summary::-webkit-details-marker{display:none}summary::after{content:"";width:10px;height:10px;border:solid var(--soft);border-width:0 2.5px 2.5px 0;transform:rotate(45deg);margin:-5px 5px 0 0}details[open] summary::after{transform:rotate(-135deg);margin-top:5px}label.f a{color:var(--gold)}.card label.f .chip{margin-left:6px}
+.maaler{display:flex;gap:5px;margin:14px 0 6px}.maaler i{flex:1;height:9px;border-radius:9px;background:rgba(255,255,255,.14)}.maaler i.on{background:linear-gradient(90deg,var(--c3),var(--ok));box-shadow:0 0 12px -1px var(--c3)}
+.tjek{list-style:none;padding:0;margin-top:8px}.tjek button{width:100%;justify-content:flex-start;text-align:left;border:0;background:none;padding:8px 0;gap:14px;min-height:54px;line-height:1.3}.tjek li+li{border-top:1px solid var(--line)}
+.tjek b{font-weight:650}.tjek small,.ops small{display:block;font-weight:400;font-size:15px;color:var(--soft)}.tjek .ok2 b{font-weight:450;color:var(--soft)}
+.flue{width:30px;height:30px;border-radius:50%;border:2px solid var(--gold);flex:none;display:grid;place-items:center}.ok2 .flue{border:0;background:var(--ok);box-shadow:0 0 14px -2px var(--ok)}.flue svg{width:20px;height:20px;fill:none;stroke:#03251a;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.menu button{width:100%;justify-content:space-between;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:0;min-height:56px;font-weight:550;font-size:17px}.menu h2{margin-bottom:8px}
+.menu svg,.ops svg,.tilbage svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--c3);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ops{width:100%;justify-content:space-between;text-align:left;border-radius:22px;padding:13px 18px;margin-bottom:14px;line-height:1.35;border-color:var(--gold)}
+.tilbage{border:0;background:none;padding:0 8px 0 0;margin-bottom:8px;color:var(--soft)}

@@ -87,6 +87,14 @@ async function api(req, env, path) {
     }
     return json({ ok: true });
   }
+  if (path === "/api/push/test") {
+    const k = await subKey(String(body.endpoint || "")), s = await env.KV.get(k, "json");
+    if (!s) return json({ error: "Slå klokken fra og til igen" }, 404);
+    if (s.test && Date.now() - s.test < 30e3) return json({ error: "Vent et halvt minut, og prøv igen" }, 429);
+    await env.KV.put(k, JSON.stringify({ ...s, test: Date.now() }));
+    const r = await deps(env).push(s.sub, { title: "Det virker! 🔔", body: "Sådan ser det ud, når der kommer et nyt job.", tag: "proeve", url: "./" });
+    return r.state === "accepted" ? json({ ok: true }) : json({ error: "Beskeden kunne ikke sendes. Slå klokken fra og til igen." }, 502);
+  }
   if (path === "/api/push/unsubscribe") { await env.KV.delete(await subKey(String(body.endpoint || ""))); return json({ ok: true }); }
   return json({ error: "Findes ikke" }, 404);
 }
