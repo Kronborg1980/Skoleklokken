@@ -1,0 +1,72 @@
+// Afgør om et opslag er et lærerjob, og hvilke fag der nævnes.
+const L = "a-zæøåéü";
+const NOT_TEACHER = new RegExp(`(køre|svømme|ride|danse|yoga|fitness)lærer|lærer(studerende|elev|ig)|(^|[^${L}])lærer\\s+(du|dig|vi|at|børn|børnene|eleverne|man)(?![${L}])`, "i");
+const TEACHER = new RegExp(`(^|[^${L}])[${L}]*(lærer(e|en|ne|vikar[${L}]*|stilling[${L}]*|job|kolleg[${L}]*)?|underviser(e)?)(?![${L}])`, "i");
+const SCHOOL = new RegExp(`skole(?!tandlæge)|ungdomscenter|10\\.? ?klasse|udskoling|mellemtrin|indskoling|(^|[^${L}])(fgu|vuc)(?![${L}])`, "i");
+const OTHER_JOB = /pædagog(?!isk)|leder|sekretær|rengøring|pedel|servicemedarbejder|køkken|kantine|assistent|elev(?!er)|studiejob|psykolog|plejerske|rådgiver|konsulent|chauffør|bibliotekar|tandlæge|læge/i;
+const TEACHING_TEXT = /læreruddann|uddannet (folkeskole)?lærer|linjefag|undervisningskompetence|lærerstilling|lærerkolleg|(ny|nye|en|to|tre|dygtig|engageret) lærere?(?![a-zæøå])/i;
+
+const DANSK_NOT = "(?!\\s+(friskole|kørekort|industri|statsborger|pas|overenskomst|lovgivning|sprog))";
+const S = (name, re, mine = false) => ({ name, re: new RegExp(`(^|[^${L}])(${re})`, "i"), mine });
+export const SUBJECTS = [
+  S("Dansk", `dansk(?=lærer|undervis|faget|fag(?![${L}]))|dansk(?![${L}])${DANSK_NOT}`, true),
+  S("Engelsk", "engelsk", true),
+  S("Tysk", "tysk(?!land)", true),
+  S("Matematik", "matematik"), S("Fysik/kemi", "fysik|kemi(?![a-zæøå])"), S("Biologi", "biologi"),
+  S("Natur/teknologi", "natur/|naturfag|natur og teknologi|natur-"), S("Geografi", "geografi"), S("Historie", "historie(?![a-zæøå])"),
+  S("Samfundsfag", "samfundsfag"), S("Kristendom", "kristendom"), S("Idræt", "idræt"), S("Musik", "musik"),
+  S("Billedkunst", "billedkunst"), S("Håndværk/design", "håndværk"), S("Madkundskab", "madkundskab"), S("Fransk", "fransk"),
+];
+
+export const isTeacherTitle = (t) => TEACHER.test(t) && !NOT_TEACHER.test(t);
+
+// Værd at åbne og læse hele opslaget?
+export function isCandidate(job) {
+  if (isTeacherTitle(job.title) || job.teacher) return true;
+  return SCHOOL.test(`${job.title} ${job.employer || ""}`) && !OTHER_JOB.test(job.title);
+}
+
+export function classify(job, text = "") {
+  const all = `${job.title}\n${job.teaser || ""}\n${text}`;
+  const teacher = !!job.teacher || isTeacherTitle(job.title) || (isCandidate(job) && TEACHING_TEXT.test(all));
+  const found = SUBJECTS.filter((s) => s.re.test(all));
+  const mine = found.filter((s) => s.mine).map((s) => s.name);
+  const other = found.filter((s) => !s.mine).map((s) => s.name);
+  // top = nævner dansk/engelsk/tysk · god = ingen fag nævnt · andre = kun andre fag
+  return { teacher, mine, other, level: mine.length ? "top" : other.length ? "andre" : "god" };
+}
+
+export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev" };
+export function zipFromTown(town) {
+  const t = String(town || "").trim().toLowerCase();
+  return Object.keys(ZIPS).find((z) => t === ZIPS[z].toLowerCase() || t.startsWith(ZIPS[z].toLowerCase() + " ")) || null;
+}
+
+export function cleanPrefs(p = {}) {
+  const zips = Array.isArray(p.zips) ? p.zips.map(String).filter((z) => ZIPS[z]) : [];
+  return { zips: zips.length ? [...new Set(zips)] : ["9800"], other: !!p.other };
+}
+export function wants(prefs, job) {
+  return (job.zip ? prefs.zips.includes(job.zip) : prefs.zips.includes("9800")) && (job.level !== "andre" || prefs.other);
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+// "11. feb." · "17. januar 2027" · "31-12-2026" → "2027-02-11". Uden årstal vælges nærmeste dato i den ønskede retning.
+export function parseDate(s, now = new Date(), dir = "future") {
+  const t = String(s || "").toLowerCase();
+  let m = t.match(/(\d{1,2})[-./](\d{1,2})[-./](\d{4})/);
+  if (m) return iso(+m[3], +m[2], +m[1]);
+  m = t.match(/(\d{1,2})\.?\s+(jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-z]*\.?(?:\s+(\d{4}))?/);
+  if (!m) return null;
+  const mo = MONTHS.indexOf(m[2]) + 1;
+  if (m[3]) return iso(+m[3], mo, +m[1]);
+  const today = now.toISOString().slice(0, 10);
+  const y = now.getUTCFullYear();
+  const d = iso(y, mo, +m[1]);
+  if (dir === "future" && daysBetween(d, today) > 60) return iso(y + 1, mo, +m[1]);
+  if (dir === "past" && daysBetween(today, d) > 2) return iso(y - 1, mo, +m[1]);
+  return d;
+}
+const iso = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+export const daysBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+export const normTitle = (t) => String(t).toLowerCase().replace(/[^a-z0-9æøå]+/g, " ").trim().slice(0, 110);

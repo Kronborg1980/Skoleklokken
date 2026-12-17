@@ -1,0 +1,24 @@
+name = "skoleklokken"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+keep_vars = true
+keep_names = false   # ellers kan funktioner ikke køres inde på Jobnets side
+
+# Selve appen (public/) serveres af samme Worker
+[assets]
+directory = "./public"
+
+# KV oprettes automatisk ved første deploy
+[[kv_namespaces]]
+binding = "KV"
+
+# Bruges til at læse Jobnet (gratis kvote: 10 min/dag, deles med Fnug)
+[browser]
+binding = "BROWSER"
+
+[triggers]
+crons = ["*/30 * * * *"]
+
+[observability]
+enabled = true
