@@ -78,7 +78,25 @@ function frist(j) {
   return `<span class="frist ${n <= 5 ? "snart" : ""}">Frist ${+j.deadline.slice(8)}. ${M[+j.deadline.slice(5, 7) - 1]}</span> (${w})`;
 }
 const tjek = (j) => j.sure === false ? `<br>Fundet på nettet. Tjek selv, at det stadig er aktivt.` : "";
-const where = (j) => [j.employer, j.town ? `${j.zip || ""} ${j.town}`.trim() : ""].filter(Boolean).join(" · ");
+// Byernes midtpunkter (GeoNames og Wikipedia). Job har kun postnummer, så afstanden er cirka og i lige linje.
+const POS = { 9800: [57.464, 9.982], 9850: [57.588, 9.959], 9760: [57.354, 9.942], 9870: [57.471, 10.203], 9881: [57.542, 10.199], 9830: [57.383, 10.117], 9480: [57.37, 9.715], 9700: [57.27, 9.941], 9740: [57.285, 10.092], 9750: [57.341, 10.238], 9300: [57.332, 10.523], 9900: [57.441, 10.537], 9310: [57.109, 10.022], 9320: [57.165, 10.146], 9330: [57.16, 10.293], 9340: [57.148, 10.402], 9352: [57.276, 10.361], 9382: [57.194, 9.951], 9440: [57.162, 9.73], 9460: [57.097, 9.523], 9490: [57.221, 9.676], 9492: [57.252, 9.584], 9493: [57.272, 9.7], 9970: [57.492, 10.496], 9981: [57.535, 10.417], 9982: [57.592, 10.408], 9990: [57.721, 10.584], 9380: [57.132, 9.959], 9381: [57.162, 9.957], 9400: [57.059, 9.923], 9430: [57.118, 9.857] };
+const langt = (a, b) => Math.hypot((a[0] - b[0]) * 111.2, (a[1] - b[1]) * 60);
+const hjemPos = () => Array.isArray(prefs.hjem) ? prefs.hjem : POS[prefs.hjem] || null;
+const hjemNavn = () => Array.isArray(prefs.hjem) ? "din placering" : data.zips[prefs.hjem] || "";
+const kmTil = (z) => { const h = hjemPos(); return h && POS[z] ? Math.round(langt(h, POS[z])) : null; };
+const afstand = (j) => { const k = kmTil(j.zip); return k === null ? "" : k < 2 ? "tæt på dig" : `ca.\u00a0${k}\u00a0km`; };
+// Alle byer inden for radius. Den nærmeste er altid med, så listen aldrig er tom.
+const inden = (km) => { const z = Object.keys(data.zips).filter((x) => POS[x]).sort((a, b) => langt(hjemPos(), POS[a]) - langt(hjemPos(), POS[b])); return z.filter((x, i) => !i || langt(hjemPos(), POS[x]) <= km); };
+const xy = (p) => [(p[1] - 9.42) * 60, (57.77 - p[0]) * 111.2].map((n) => n.toFixed(1));
+const VISNAVN = ["9800", "9850", "9990", "9900", "9300", "9700", "9480", "9440", "9330", "9400"];
+function radar() { // 1 enhed = 1 km
+  const h = xy(hjemPos());
+  return `<svg class="radar" viewBox="0 0 80 82" role="img" aria-label="Kort over byerne inden for ${prefs.km} km"><circle id="rCirkel" class="zone" cx="${h[0]}" cy="${h[1]}" r="${prefs.km}"/>${Object.keys(data.zips).filter((z) => POS[z]).map((z) => { const p = xy(POS[z]), v = +p[0] > 55 && z !== "9330" || ["9800", "9440", "9480"].includes(z); return `<g data-prik="${z}" class="${prefs.zips.includes(z) ? "med" : ""}"><circle cx="${p[0]}" cy="${p[1]}" r="1.1"/>${VISNAVN.includes(z) ? `<text x="${+p[0] + (v ? -2.6 : 2.6)}" y="${+p[1] + 1}" text-anchor="${v ? "end" : "start"}">${esc(data.zips[z])}</text>` : ""}</g>`; }).join("")}<circle class="hjem" cx="${h[0]}" cy="${h[1]}" r="1.9"/></svg>`;
+}
+const radiusTekst = () => `${prefs.zips.length} ${prefs.zips.length === 1 ? "by" : "byer"} er med`;
+const nytOmraade = () => { prefs.byOk = true; if (bred()) return nySoegning(); save("prefs", prefs); sync(); render(); };
+const saetHjem = (h) => { prefs.hjem = h; prefs.km ||= 20; prefs.zips = inden(prefs.km); nytOmraade(); };
+const where = (j) => [j.employer, j.town ? `${j.zip || ""} ${j.town}`.trim() : "", afstand(j)].filter(Boolean).join(" · ");
 const list = (a) => `<ul>${(Array.isArray(a) ? a : []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
 const thinking = (t) => `<div class="think"><i></i><i></i><i></i>${esc(t)}</div>`;
 
@@ -173,7 +191,9 @@ const SIDER = {
       ${aiOn() ? `<label class="file" style="width:100%;margin-top:14px">Læs mit CV (PDF eller foto)<input id="cv" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden></label><div id="cvs"></div>` : ""}
       ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", bred() ? "Kurser og beviser tæller også. Har du ingen, så lad det stå tomt" : "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", bred() ? "Hvor har du arbejdet, og hvad lavede du? Frivilligt arbejde og pasning tæller med" : "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", bred() ? "Fx timer, dag eller aften, afstand" : "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
   ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
-  byer: ["Byer", () => `<div class="card glass"><h2>Hvor må jobbet ligge?</h2><p class="s">Vælg alle de byer, du gerne vil køre til.</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
+  byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2><select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>Min placering</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
+    ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Målt i lige linje til byens midte. Køreturen er lidt længere.</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
+    <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
   led: ["LED-farver", () => `<div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
   kilder: ["Her leder jeg", () => { const names = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet", deep: "Hele nettet" }; return `<div class="card glass"><h2>Her leder jeg</h2><ul class="kilder">${Object.entries(names).filter(([k]) => k !== "kommune" || data.sources.kommune).map(([k, n]) => { const s = data.sources[k]; return `<li class="${!s?.triedAt ? "nej" : s.failSince ? "fejl" : ""}"><span>${n}</span><span>${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses nu" : ago(s.okAt)}</span></li>`; }).join("")}</ul></div>`; }],
@@ -186,7 +206,7 @@ const punkter = () => [
   ...(konto && !konto.admin ? [] : [["nogler", "Koden er valgt", !!data.kodeSat, "Låser AI, mail og login op"], ["nogler", "AI er slået til", !!data.ai, "Mangler en Gemini-nøgle"]]),
   bred() ? ["soeg", "Du har valgt, hvad du søger", soeg().length > 0, "Brancher eller egne ord"] : ["soeg", "Du har valgt, hvad du søger", !!prefs.mode, "Lærerjob eller alle slags job"],
   ...(bred() ? [] : [["fag", "Dine fag er valgt", prefs.fag.length > 0, "Så lyser de rigtige job op"]]),
-  ["byer", "Byer er valgt", !!prefs.byOk, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
+  ["byer", "Bopæl og afstand er valgt", !!prefs.byOk, `Lige nu kun ${data.zips[prefs.zips[0]] || "Hjørring"}`],
   ["profil", "Profilen er udfyldt", !!(me.navn?.trim() && me.erfaring?.trim()), me.navn?.trim() ? "Mangler erfaring" : "Mangler navn og erfaring"],
   ["ansog", "Telefon og mail til ansøgningen", !!(me.telefon?.trim() && me.email?.trim()), "Står øverst i PDF'en"],
   ["ansog", "Billede til ansøgningen", !!foto, "Gør ansøgningen personlig", true],
@@ -226,17 +246,18 @@ const VIEWS = {
     const n = { "stærkt": 0, godt: 1, "måske": 2, svagt: 3 };
     const jobs = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).sort((a, b) => rang(a) - rang(b) || (n[matchOk(a)?.niveau] ?? 1.5) - (n[matchOk(b)?.niveau] ?? 1.5) || (a.deadline || "9").localeCompare(b.deadline || "9"));
     const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
-    const near = {}; for (const j of data.jobs) if (!bred() && j.zip && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
+    const taet = (z) => POS[z] && (prefs.km && hjemPos() ? kmTil(z) <= prefs.km + 10 : prefs.zips.some((x) => POS[x] && langt(POS[x], POS[z]) <= 35));
+    const near = {}; for (const j of data.jobs) if (!bred() && j.zip && taet(j.zip) && !prefs.zips.includes(j.zip) && !marks[j.id]?.skjult) (near[j.zip] ||= []).push(j);
     for (const z in near) near[z].sort((a, b) => rang(a) - rang(b));
     const nz = Object.keys(near), nn = nz.reduce((s, z) => s + near[z].length, 0);
     const nearCard = nn ? `<div class="card glass led"><h2>${nn === 1 ? "1 job" : nn + " job"} lige i nærheden</h2><p class="s">${esc(nz.map((z) => data.zips[z]).join(", "))}: ${esc(near[nz[0]][0].title)}${nn > 1 ? " m.fl." : ""}</p><button class="main" data-near="${nz.join(",")}">Vis og hold øje der også</button></div>` : "";
     const mgl = loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
     const opsCard = mgl ? `<button class="ops glass" data-go="mig"><span><b>Opsætning mangler ${mgl} ting</b><small>Se tjeklisten</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` : "";
     if (!prefs.mode) return valgKort() + pushCard();
-    if (bred()) return pushCard() + opsCard + `<button class="ops glass" data-side="soeg" style="border-color:var(--c3)"><span><b>${soeg().length ? esc(soeg().join(", ")) : "Alle brancher"}</b><small>${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"} · tryk for at ændre</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`
+    if (bred()) return pushCard() + opsCard + `<button class="ops glass" data-side="soeg" style="border-color:var(--c3)"><span><b>${soeg().length ? esc(soeg().join(", ")) : "Alle brancher"}</b><small>${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km fra ${esc(hjemNavn())}` : ""} · tryk for at ændre</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>`
       + (jobs.slice(0, flere).map(card).join("") || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
       + (jobs.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${jobs.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return pushCard() + opsCard + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+    return pushCard() + opsCard + nearCard + (jobs.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
       + dybKnap()
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
@@ -505,6 +526,16 @@ function openHash(h) { const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m)
 
 /* ---------- Tryk ---------- */
 const DO = {
+  brugKm: () => saetHjem(prefs.hjem),
+  findMig: () => {
+    if (!navigator.geolocation) return toast("Telefonen kan ikke finde din placering. Vælg din by.");
+    toast("Finder dig …");
+    navigator.geolocation.getCurrentPosition(({ coords: c }) => {
+      const p = [+c.latitude.toFixed(2), +c.longitude.toFixed(2)]; // rundet til ca. 1 km
+      if (langt(p, POS[9800]) > 70) return toast("Du er uden for Vendsyssel lige nu. Vælg din by i stedet.");
+      saetHjem(p); toast("Fundet!");
+    }, (e) => toast(e.code === 1 ? "Placering er ikke tilladt. Vælg din by i stedet." : "Jeg kunne ikke finde dig. Vælg din by."), { timeout: 12000, maximumAge: 6e5 });
+  },
   visFlere: () => { flere += 20; render(); },
   ordPlus: () => { const w = $("#ordInp").value.toLowerCase().trim().slice(0, 30); if (w.length < 2) return toast("Skriv et søgeord"); $("#ordInp").value = ""; document.activeElement?.blur?.(); prefs.ord = [...new Set([...(prefs.ord || []), w])].slice(0, 12); nySoegning(); },
   inviter: () => { const k = $("#inv").value.trim(); k ? faerdigLogin(k) : toast("Skriv koden"); },
@@ -555,19 +586,25 @@ document.addEventListener("click", (e) => {
   if (d.ordvaek) { prefs.ord = prefs.ord.filter((x) => x !== d.ordvaek); return nySoegning(); }
   if (d.mm) { mail.mode = d.mm; save("mail", mail); if (mail.on) { sync(); toast("Gemt"); } return render(); }
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
-  if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
+  if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.km = null; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
-  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.byOk = true; return bred() ? nySoegning() : (save("prefs", prefs), sync(), render()); }
+  if (d.zip) { const h = prefs.zips.includes(d.zip); if (h && prefs.zips.length === 1) return toast("Vælg mindst ét sted"); prefs.zips = h ? prefs.zips.filter((x) => x !== d.zip) : [...prefs.zips, d.zip]; prefs.km = null; prefs.byOk = true; return bred() ? nySoegning() : (save("prefs", prefs), sync(), render()); }
   if (d.st !== undefined) { setMark(cur, { status: d.st }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
 });
 document.addEventListener("input", (e) => {
   const t = e.target;
+  if (t.id === "km") { // tegner live, mens man trækker
+    prefs.km = +t.value; prefs.zips = inden(prefs.km);
+    $("#kmUd").textContent = prefs.km; $("#kmAntal").textContent = radiusTekst(); $("#rCirkel").setAttribute("r", prefs.km);
+    for (const g of document.querySelectorAll("[data-prik]")) g.classList.toggle("med", prefs.zips.includes(g.dataset.prik));
+    for (const b of document.querySelectorAll("[data-zip]")) b.setAttribute("aria-pressed", prefs.zips.includes(b.dataset.zip));
+  }
   if (t.dataset.me) { me[t.dataset.me] = t.value; save("me", me); }
   if (t.id === "draft") setAi(cur, { draft: t.value });
 });
-document.addEventListener("change", (e) => { if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
+document.addEventListener("change", (e) => { if (e.target.id === "km") { nytOmraade(); $("#km")?.focus({ preventScroll: true }); } if (e.target.id === "hjem" && POS[e.target.value]) saetHjem(e.target.value); if (e.target.id === "ufag") { prefs.ufag = e.target.checked; nySoegning(); } if (e.target.id === "cvmed") { design.cv = e.target.checked; save("design", design); drawDesign(); } if (/^foto/.test(e.target.id) && e.target.files[0]) readFoto(e.target.files[0]); if (e.target.id === "cv" && e.target.files[0]) readCv(e.target.files[0]); });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "kode") DO.kode(); if (e.key === "Enter" && e.target.id === "ordInp") DO.ordPlus(); });
 $("#sheet").addEventListener("close", () => { cur = null; designId = null; render(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; render(); });

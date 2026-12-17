@@ -34,7 +34,7 @@ export function classify(job, text = "") {
   return { teacher, fag: found.map((s) => s.name) };
 }
 
-export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn", 9310: "Vodskov", 9320: "Hjallerup", 9330: "Dronninglund", 9340: "Asaa", 9352: "Dybvad", 9382: "Tylstrup", 9440: "Aabybro", 9460: "Brovst", 9490: "Pandrup", 9492: "Blokhus", 9493: "Saltum", 9970: "Strandby", 9981: "Jerup", 9982: "Ålbæk", 9990: "Skagen" };
+export const ZIPS = { 9800: "Hjørring", 9850: "Hirtshals", 9760: "Vrå", 9870: "Sindal", 9881: "Bindslev", 9830: "Tårs", 9480: "Løkken", 9700: "Brønderslev", 9740: "Jerslev", 9750: "Østervrå", 9300: "Sæby", 9900: "Frederikshavn", 9310: "Vodskov", 9320: "Hjallerup", 9330: "Dronninglund", 9340: "Asaa", 9352: "Dybvad", 9382: "Tylstrup", 9440: "Aabybro", 9460: "Brovst", 9490: "Pandrup", 9492: "Blokhus", 9493: "Saltum", 9970: "Strandby", 9981: "Jerup", 9982: "Ålbæk", 9990: "Skagen", 9380: "Vestbjerg", 9381: "Sulsted", 9400: "Nørresundby", 9430: "Vadum" };
 export function zipFromTown(town) {
   const t = String(town || "").trim().toLowerCase();
   return Object.keys(ZIPS).find((z) => t === ZIPS[z].toLowerCase() || t.startsWith(ZIPS[z].toLowerCase() + " ")) || null;
