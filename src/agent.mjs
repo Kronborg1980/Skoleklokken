@@ -1,7 +1,7 @@
 // Selve agenten: hent → vurdér → gem → ring.
 import { nytBred } from "./bred.mjs";
 import { laesKrav, laesFag } from "./ai.mjs";
-import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS } from "./match.mjs";
+import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS, isTeacherTitle } from "./match.mjs";
 import { deepSearch } from "./deep.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
@@ -33,7 +33,10 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
   const bred = (await env.KV.get("bred", "json")) || { jobs: {} };
   let browser = null, page = null;
   const jn = src("jobnet"), h = hourDK(now);
-  const jobnetDue = opt.jobnet ?? (h >= 6 && h < 23 && (!jn.triedAt || now - Date.parse(jn.triedAt) >= JOBNET_EVERY));
+  // Blev listen ikke hel, prøves igen ved næste halve time – højst 3 gange om dagen
+  const dag = now.toISOString().slice(0, 10), igen = jn.igen?.d === dag ? jn.igen.n : 0;
+  const halv = !!jn.triedAt && !jn.helt && igen < 3 && now - Date.parse(jn.triedAt) >= 25 * 60e3;
+  const jobnetDue = opt.jobnet ?? (h >= 6 && h < 23 && (!jn.triedAt || halv || now - Date.parse(jn.triedAt) >= JOBNET_EVERY));
   try {
     if (jobnetDue) {
       found = found.concat(await run("jobnet", async () => {
@@ -42,9 +45,12 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
         page = await browser.newPage();
         const q = (jn.q ||= {}), extra = [...EXTRA_Q].sort((a, b) => (q[a] || "").localeCompare(q[b] || "")).slice(0, 1);
         // Den tomme søgning giver alle job i området. Første gang hentes hele listen.
-        const qs = ["", ...MAIN_Q, ...extra].map((x) => ({ q: x, since: q[x] || null, max: x === "" && !q[x] ? 70 : 25 }));
-        const jobs = await readJobnet(page, env, qs, now);
+        const qs = ["", ...MAIN_Q, ...extra].map((x) => ({ q: x, since: x === "" && !jn.helt ? null : q[x] || null, max: x === "" && !jn.helt ? 80 : 25 }));
+        if (!jn.helt) jn.igen = { d: dag, n: igen + 1 };
+        jn.info = []; jn.laesefejl = null;
+        const jobs = await readJobnet(page, env, qs, now, jn.info);
         for (const x of qs) q[x.q] = iso;
+        if (jn.info[0]?.helt) jn.helt = true;
         return jobs;
       }));
     }
@@ -71,18 +77,19 @@ export async function runAgent(env, { now, openBrowser, push, sendMail }, opt = 
     }
 
     let n = 0;
-    for (const j of Object.values(state.jobs)) {
+    const foerst = (j) => (isTeacherTitle(j.title) || j.teacher ? 0 : 1); // sikre lærerjob læses først
+    for (const j of Object.values(state.jobs).sort((a, b) => foerst(a) - foerst(b))) {
       if (n >= MAX_DETAILS) continue;
       if (j.done && j.teacher && !j.txt && (j.source !== "jobnet" || (j.readable && page))) { // fundet før AI'en kom til: hent teksten nu
         n++;
-        try { await env.KV.put("text:" + j.id, (await fetchDetail(env, j, page, now)).text.slice(0, 9000), { expirationTtl: 150 * 86400 }); j.txt = 1; } catch (e) { console.error("tekst", j.id, e); }
+        try { await env.KV.put("text:" + j.id, (await fetchDetail(env, j, page, now)).text.slice(0, 9000), { expirationTtl: 150 * 86400 }); j.txt = 1; } catch (e) { console.error("tekst", j.id, e); jn.laesefejl = String(e.message || e).slice(0, 120); }
       }
       if (j.done) continue;
       if (j.source === "jobnet" && j.readable && !page && j.tries < 2) continue; // venter på næste browser-tur
       n++;
       let d = null;
-      try { d = await fetchDetail(env, j, page, now); } catch (e) { console.error("detalje", j.id, e); j.tries++; }
-      if (!d && j.tries < 2) continue;
+      try { d = await fetchDetail(env, j, page, now); } catch (e) { console.error("detalje", j.id, e); j.tries++; jn.laesefejl = String(e.message || e).slice(0, 120); }
+      if (!d && j.tries < 2 && !(j.zip && isTeacherTitle(j.title))) continue; // et sikkert lærerjob vises med det samme og læses senere
       if (d) { j.zip ||= ZIPS[d.zip] ? d.zip : d.zip ? "andet" : null; j.deadline = d.deadline || j.deadline; }
       Object.assign(j, classify(j, d?.text || ""), { done: true });
       if (j.teacher) j.txt = d ? 1 : 0;

@@ -32,7 +32,7 @@ const deps = (env) => ({
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, fund: k === "deep" ? v.count : undefined, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env) });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, fund: k === "deep" ? v.count : undefined, info: v.info, laesefejl: v.laesefejl || undefined, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
   if (req.method === "GET" && path === "/api/login") return loginReady(env) ? startLogin(env, req) : json({ error: "Google-login er ikke sat op endnu" }, 503);

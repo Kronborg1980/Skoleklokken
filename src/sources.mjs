@@ -103,6 +103,12 @@ export function readResults() {
   }
   return { total: m ? (m[1] ? +m[1].replace(/\./g, "") : 0) : null, cards };
 }
+// Let udgave til at vente med: kun antal kort og datoen på det sidste
+function countCards() {
+  const c = [...(document.querySelector("main") || document.body).querySelectorAll("h2")].filter((h) => h.closest("a[href]"));
+  const d = [...document.querySelectorAll("main time")].map((x) => x.innerText).filter((t) => /Publiceret/i.test(t)).at(-1) || "";
+  return { n: c.length, last: d.replace(/Publiceret/i, "").trim() };
+}
 function clickMore() {
   const b = [...document.querySelectorAll("main button")].find((x) => /Indlæs flere/i.test(x.innerText));
   if (b) b.click();
@@ -116,22 +122,28 @@ async function until(page, fn, test, ms) {
 }
 
 // Nyeste først. Stopper når vi når opslag, der er ældre end sidste vellykkede tjek.
-export async function readJobnet(page, env, queries, now) {
+export async function readJobnet(page, env, queries, now, info = []) {
   const all = new Map();
   for (const { q, since, max = 25 } of queries) {
     const url = `${JN(env)}/find-job?${q ? `searchString=${encodeURIComponent(q)}&` : ""}postalCode=9800&kmRadius=45&orderType=PublicationDate`;
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
     let r = await until(page, readResults, (v) => v.total === 0 || (v.total > 0 && v.cards.length > 0), 15000);
+    if (r?.total === 0) { await sleep(env.JOBNET_BASE ? 50 : 2500); r = await page.evaluate(readResults).catch(() => r); } // "0 stillinger" kan blinke, før listen er hentet
+    if (!q && r?.total === 0) throw Error("Jobnet viste en tom liste");
     if (!r || r.total === null) throw Error("Jobnet svarede ikke som ventet");
     if (r.total > 0 && !r.cards.length) throw Error("Jobnet har fået nyt design");
-    for (let i = 0; i < max && r.cards.length < r.total; i++) {
-      const last = parseDate(r.cards.at(-1).published, now, "past");
-      if (since && last && daysBetween(last, since.slice(0, 10)) > 2) break;
-      const n = r.cards.length;
-      if (!(await page.evaluate(clickMore))) break;
-      r = (await until(page, readResults, (v) => v.cards.length > n, 8000)) || r;
-      if (r.cards.length <= n) break;
+    let c = { n: r.cards.length, last: r.cards.at(-1)?.published }, nok = false, svag = 0;
+    const start = c.n;
+    for (let i = 0; i < max && c.n < r.total; i++) {
+      const last = parseDate(c.last, now, "past");
+      if (since && last && daysBetween(last, since.slice(0, 10)) > 2) { nok = true; break; }
+      const n = c.n;
+      if (!(await page.evaluate(clickMore))) { if (++svag > 3) break; await sleep(800); c = (await page.evaluate(countCards).catch(() => null)) || c; continue; }
+      c = (await until(page, countCards, (v) => v.n > n, 10000)) || c;
+      if (c.n <= n && ++svag > 2) break;
     }
+    if (c.n > start) r = (await page.evaluate(readResults).catch(() => null)) || r;
+    info.push({ q, total: r.total, fik: r.cards.length, helt: nok || r.cards.length >= r.total * 0.9 });
     for (const c of r.cards) {
       const uuid = c.url.match(/find-job\/([0-9a-f-]{36})/i)?.[1];
       const id = "jn" + (uuid || c.url);

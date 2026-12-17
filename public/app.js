@@ -277,7 +277,7 @@ const VIEWS = {
     ${c.length ? `<button class="plain" data-do="nyChat">Start forfra</button>` : ""}`;
   },
   mig() {
-    if (data.kodeSat && !adgang()) return lockCard() + migMenu();
+    if (data.kodeSat && !adgang() && !["soeg", "fag", "byer", "led", "kilder"].includes(side)) return lockCard() + migMenu();
     return side ? `<button class="tilbage" data-do="migTilbage"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Indstillinger</button>` + SIDER[side][1]() : tjekliste() + migMenu();
   },
 };

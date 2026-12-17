@@ -65,3 +65,13 @@ test("Jobnet i rigtig browser: bladrer, finder jobbet, læser opslaget", { skip:
   const n = world.hits.length; await x.run("2026-12-17T10:30:00Z", {}); assert.ok(!world.hits.slice(n).some((h) => h.startsWith("/find-job")), "venter 2 timer");
   world.down.add("jobnet"); st = await x.run("2026-12-17T12:30:00Z", {}); assert.ok(st.sources.jobnet.failSince); x.s.close();
 });
+test("Jobnet: henter hele listen, og et ulæseligt lærerjob vises alligevel", { skip: !launch }, async () => {
+  const x = await setup();
+  for (let i = 0; i < 45; i++) world.jobnet.push(teacherJN(500 + i, { title: i === 44 ? "Lærer til Eksempelskolen" : `Medarbejder nummer ${i}`, employer: "Firma", teaser: "", text: "kort" }));
+  world.jobnet.at(-1).text = ""; // kan ikke læses
+  const s = await x.run("2026-12-17T10:00:00Z", {}), b = await x.env.KV.get("bred", "json");
+  assert.deepEqual(s.sources.jobnet.info[0], { q: "", total: 45, fik: 45, helt: true });
+  assert.equal(Object.keys(b.jobs).length, 45);
+  assert.ok(Object.values(s.jobs).some((j) => j.title === "Lærer til Eksempelskolen" && j.done && j.teacher));
+  x.s.close();
+});
