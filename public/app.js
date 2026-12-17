@@ -203,8 +203,23 @@ const migMenu = () => `<div class="card glass menu"><h2>Indstillinger</h2>${Obje
 function goSide(k) { side = k; if (history.state?.side) history.replaceState({ side: k }, ""); else history.pushState({ side: k }, ""); go("mig"); }
 addEventListener("popstate", (e) => { if ($("#sheet").open) $("#sheet").close(); side = e.state?.side && SIDER[e.state.side] ? e.state.side : null; if (view === "mig") go("mig"); });
 
-let flere = 20;
-const dybKnap = () => aiOn() ? `<button class="dyb glass" data-do="deep" ${deepBusy ? "disabled" : ""}><b>${deepBusy ? "Dykker ned i hele nettet …" : "Dybdesøg nu"}</b><span>${deepBusy ? "Det tager op til et minut." : `Jeg søger på Google, ${bred() ? "firmaernes" : "skolernes"} egne sider og jobportaler, og tjekker hvert fund.`}</span></button>` : "";
+let flere = 20, deepBusy = false, deepStart = 0;
+const kl = (t) => { const d = new Date(t), u = `${d.getHours()}.${String(d.getMinutes()).padStart(2, "0")}`; return d.toDateString() === new Date().toDateString() ? `i dag kl. ${u}` : `${d.getDate()}. ${d.toLocaleDateString("da", { month: "long" })} kl. ${u}`; };
+const dybInfo = () => (bred() ? data.dyb : data.sources?.deep) || {};
+const dybTid = () => { const n = Math.max(0, Math.round((Date.now() - deepStart) / 1000)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+function dybKnap() {
+  if (!aiOn()) return "";
+  if (deepBusy) return `<div class="dyb glass igang"><b><i class="snur"></i>Søger på hele nettet</b><span>Jeg leder og tjekker hvert fund. Det kan tage et par minutter. Hold appen åben imens.</span><div class="bane"><i></i></div><span class="ur">Gået: <em id="dybTid">${dybTid()}</em></span></div>`;
+  const d = dybInfo(), r = load("dybRes", null), min = r && r.mode === (bred() ? "bred" : "laerer") && (!d.okAt || Date.parse(r.at) >= Date.parse(d.okAt) - 5000) ? r : null;
+  const t = d.okAt && (!min || min.fejl) ? d.okAt : min?.at, igen = d.okAt ? Date.parse(d.okAt) + 30 * 6e4 : 0, vent = igen > Date.now();
+  const res = min && !min.fejl ? (min.nye ? `${min.nye} ${min.nye === 1 ? "nyt job" : "nye job"}` : "Ingen nye job") : d.fund === undefined ? "" : d.fund ? `${d.fund} opslag fundet` : "Ingen opslag fundet";
+  return `<button class="dyb glass" data-do="deep" ${vent ? "disabled" : ""}><b>Dybdesøg nu</b><span>Jeg søger på Google, ${bred() ? "firmaernes" : "skolernes"} egne sider og jobportaler, og tjekker hvert fund.</span>
+    ${min?.fejl || d.failSince ? `<span class="res fejl">Sidste forsøg lykkedes ikke. ${esc(min?.fejl || "Prøv igen.")}</span>` : ""}${d.okAt || (min && !min.fejl) ? `<span class="res"><strong>✓ Sidst færdig ${kl(t)}</strong>${res ? `<br>${res}` : ""}${vent ? `<br>Du kan søge igen kl. ${kl(igen).split("kl. ")[1]}` : ""}</span>` : `<span class="res">Ikke kørt endnu</span>`}</button>`;
+}
+// Opdaterer kun kortet, så man ikke mister det, man er i gang med
+const tegnDyb = () => { const el = $("#view .dyb"); if (el) el.outerHTML = dybKnap(); };
+setInterval(() => { if (deepBusy) { const t = $("#dybTid"); if (t) t.textContent = dybTid(); } }, 1000);
+setInterval(() => { if (!deepBusy) tegnDyb(); }, 30000);
 const valgKort = () => `<div class="card glass led"><h2>Hvad leder du efter?</h2><div class="veje"><button data-type="laerer"><b>Lærerjob</b><span>Vælg dine fag, så viser jeg de rigtige skoler først.</span></button><button data-type="bred"><b>Alle slags job</b><span>Butik, rengøring, lager, omsorg og meget mere. Også uden uddannelse.</span></button></div></div>`;
 const VIEWS = {
   job() {
@@ -277,10 +292,12 @@ function mailCard() {
     <div class="grid">${[["straks", "Med det samme"], ["daglig", "Samlet hver morgen"]].map(([k, t]) => `<button class="valg" data-mm="${k}" aria-pressed="${mail.mode === k}">${t}</button>`).join("")}</div>
     <button class="main" data-do="mailOn">${mail.on ? "Gem og send listen igen" : "Send mig job på mail"}</button>${mail.on ? `<button class="plain" style="width:100%;margin-top:6px" data-do="mailOff">Stop mails</button>` : ""}</div>`;
 }
-let deepBusy = false, gemt = false;
+let gemt = false;
 async function deep() {
-  if (deepBusy) return; deepBusy = true; document.body.classList.add("busy"); $("#bell").classList.add("busy"); $("#status").textContent = "Dykker ned i hele nettet …"; render();
-  try { const r = await call("/api/deep", { kode, prefs }); await refresh(); toast(r.nye ? `Jeg fandt ${r.nye} ${r.nye === 1 ? "nyt job" : "nye job"}!` : "Hele nettet er gennemsøgt. Ingen nye denne gang."); } catch (e) { toast(e.message); }
+  if (deepBusy) return; deepBusy = true; deepStart = Date.now(); document.body.classList.add("busy"); $("#bell").classList.add("busy"); $("#status").textContent = "Søger på hele nettet …"; render();
+  const mode = bred() ? "bred" : "laerer", slut = (x) => localStorage.setItem("dybRes", JSON.stringify({ mode, at: new Date().toISOString(), ...x }));
+  try { const r = await call("/api/deep", { kode, prefs }); slut({ nye: r.nye }); await refresh(); toast(r.nye ? `Jeg fandt ${r.nye} ${r.nye === 1 ? "nyt job" : "nye job"}!` : "Færdig! Ingen nye job denne gang."); }
+  catch (e) { await refresh(); if (!/lige søgt/.test(e.message)) slut({ fejl: e.message }); toast(e.message); }
   deepBusy = false; document.body.classList.remove("busy"); $("#bell").classList.remove("busy"); render(); autopilot();
 }
 async function mailOn() {
@@ -474,7 +491,7 @@ const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void 
 async function refresh() {
   try {
     const d = await call("/api/jobs"), b = bred() ? await call("/api/bred", { prefs }) : null;
-    data = b ? { ...d, jobs: b.jobs, ialt: b.ialt } : d; loaded = true; render();
+    data = b ? { ...d, jobs: b.jobs, ialt: b.ialt, dyb: b.dyb } : d; loaded = true; render();
   }
   catch { $("#status").textContent = navigator.onLine ? "Kunne ikke hente job. Prøv igen." : "Ingen internet"; if (!loaded) render(); }
 }

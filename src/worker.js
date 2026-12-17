@@ -32,7 +32,7 @@ const deps = (env) => ({
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env) });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, fund: k === "deep" ? v.count : undefined, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env), mail: mailReady(env), kodeSat: kodeSat(env), login: loginReady(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
   if (req.method === "GET" && path === "/api/login") return loginReady(env) ? startLogin(env, req) : json({ error: "Google-login er ikke sat op endnu" }, 503);
@@ -66,7 +66,7 @@ async function api(req, env, path) {
   if (path === "/api/bred") { // kun de job, der passer til personens valg
     const p = cleanPrefs({ ...body.prefs, mode: "bred" }), b = (await env.KV.get("bred", "json")) || { jobs: {} };
     const alle = Object.values(b.jobs), jobs = alle.filter((j) => wants(p, j)).sort((x, y) => y.firstSeen.localeCompare(x.firstSeen) || (x.krav === "nej" ? 0 : 1) - (y.krav === "nej" ? 0 : 1));
-    return json({ jobs: jobs.slice(0, 150).map(cleanJob), total: jobs.length, ialt: alle.length });
+    return json({ jobs: jobs.slice(0, 150).map(cleanJob), total: jobs.length, ialt: alle.length, dyb: (await env.KV.get("dyb:" + (body.bruger || "kode"), "json")) || null });
   }
   if (path === "/api/laes") {
     const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
@@ -75,13 +75,14 @@ async function api(req, env, path) {
   if (path === "/api/deep" && body.prefs?.mode === "bred") {
     if (!aiReady(env)) return json({ error: "Dybdesøgning kræver, at AI er slået til" }, 503);
     const no = body.bruger ? null : await checkKode(env, body); if (no) return json(no.data, no.status);
-    const k = "dyb:" + (body.bruger || "kode"); if (await env.KV.get(k)) return json({ error: "Jeg har lige søgt hele nettet igennem. Prøv igen om en halv time." }, 429);
+    const k = "dyb:" + (body.bruger || "kode"); const sidst = await env.KV.get(k, "json"); if (sidst?.okAt && Date.now() - Date.parse(sidst.okAt) < 30 * 60e3) return json({ error: "Jeg har lige søgt hele nettet igennem. Prøv igen om en halv time." }, 429);
     try {
       const p = cleanPrefs(body.prefs), fund = await deepSearch(env, new Date(), fetch, p), b = (await env.KV.get("bred", "json")) || { jobs: {} }, før = Object.keys(b.jobs).length;
       await opdaterBred(env, b, fund, new Date().toISOString());
       for (const f of fund) if (f.full && b.jobs[f.id] && !b.jobs[f.id].txt) { await env.KV.put("text:" + f.id, f.full.slice(0, 9000), { expirationTtl: 150 * 86400 }); b.jobs[f.id].txt = 1; }
-      await env.KV.put("bred", JSON.stringify(b)); await env.KV.put(k, "1", { expirationTtl: 1800 });
-      return json({ ok: true, nye: Math.max(0, Object.keys(b.jobs).length - før) });
+      await env.KV.put("bred", JSON.stringify(b)); const nye = Math.max(0, Object.keys(b.jobs).length - før);
+      await env.KV.put(k, JSON.stringify({ okAt: new Date().toISOString(), fund: fund.length }));
+      return json({ ok: true, nye });
     } catch (e) { console.error("dyb", e); return json({ error: String(e.message).slice(0, 140) }, 503); }
   }
   if (path === "/api/deep") {
