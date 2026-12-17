@@ -1,222 +1,33 @@
 <!DOCTYPE html>
-<html lang="da">
+<html lang="da" data-led="regnbue">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Skoleklokken</title>
-<meta name="description" content="Ringer, når der er et nyt lærerjob">
+<meta name="description" content="Din jobagent til lærerjob">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#dcebf2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f2233" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0a0c1f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<style>
-@font-face{font-family:Bricolage;src:url(font.woff2) format("woff2");font-weight:200 800;font-display:swap}
-:root{color-scheme:light dark;--bg:#dcebf2;--a:#bfe0e6;--b:#ffe0b8;--c:#cfd9f5;--ink:#12304a;--soft:#48647b;--glass:rgba(255,255,255,.68);--line:rgba(18,48,74,.13);--btn:#173f63;--btnt:#fff;--amber:#ffcf66;--ambert:#4a3000;--ok:#1b7553;--bad:#a63a22}
-@media (prefers-color-scheme:dark){:root{--bg:#0f2233;--a:#17495a;--b:#4a3820;--c:#25346a;--ink:#eaf3f8;--soft:#a9c0d0;--glass:rgba(28,56,79,.62);--line:rgba(234,243,248,.15);--btn:#ffcf66;--btnt:#3a2600;--amber:#ffcf66;--ambert:#3a2600;--ok:#7fdcb5;--bad:#ffab97}}
-*{box-sizing:border-box;margin:0}
-html{background:var(--bg);-webkit-text-size-adjust:100%}
-body{font:400 17px/1.5 Bricolage,system-ui,sans-serif;color:var(--ink);min-height:100dvh;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 40px);max-width:620px;margin:auto;overflow-wrap:break-word}
-body::before{content:"";position:fixed;inset:0;z-index:-1;background:radial-gradient(60% 40% at 12% 4%,var(--a),transparent 70%),radial-gradient(60% 38% at 95% 20%,var(--b),transparent 70%),radial-gradient(80% 45% at 50% 100%,var(--c),transparent 70%),var(--bg)}
-h1{font-size:clamp(25px,7.6vw,32px);font-weight:750;letter-spacing:-.02em;line-height:1.1}
-h2{font-size:20px;font-weight:700;line-height:1.25}
-button,a.btn{font:600 16px/1.2 Bricolage,system-ui,sans-serif;color:inherit;border:0;background:none;cursor:pointer;min-height:46px;border-radius:14px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;-webkit-tap-highlight-color:transparent}
-:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
-.glass{background:var(--glass);border:1px solid var(--line);border-radius:24px;-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3)}
-.hero{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:center;margin-bottom:18px}
-#bell{width:92px;height:104px;padding:0;border-radius:24px}
-#bell svg{width:92px;height:104px;overflow:visible}
-#bell .swing{transform-origin:46px 12px}
-#bell.ring .swing{animation:ring 1.5s ease-in-out}
-#bell.busy .swing{animation:ring 1.5s ease-in-out infinite}
-@keyframes ring{0%,100%{transform:rotate(0)}15%{transform:rotate(17deg)}32%{transform:rotate(-14deg)}50%{transform:rotate(10deg)}68%{transform:rotate(-6deg)}85%{transform:rotate(3deg)}}
-.sub{color:var(--soft);margin-top:6px;font-size:16px}
-#call{padding:18px;margin-bottom:22px}
-#call p{color:var(--soft);margin:4px 0 14px}
-.main{background:var(--btn);color:var(--btnt);width:100%;min-height:54px;font-size:18px}
-.main[disabled]{opacity:.6}
-#call.on{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 18px}
-#call.on p{margin:0;flex:1;color:var(--ok);font-weight:600}
-.quiet{color:var(--soft);font-weight:500}
-.tabs{display:flex;gap:6px;margin-bottom:12px}
-.tabs button{flex:1;border:1px solid transparent;color:var(--soft);padding:0 8px}
-.tabs button[aria-pressed=true]{background:var(--glass);border-color:var(--line);color:var(--ink)}
-.job{padding:18px;margin-bottom:14px;scroll-margin-top:20px}
-.job.hit{border-color:var(--amber);box-shadow:0 0 0 2px var(--amber)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.chip{font-size:14px;font-weight:600;line-height:1;padding:7px 11px;border-radius:99px;border:1px solid var(--line);color:var(--soft)}
-.chip.mine{background:var(--amber);border-color:var(--amber);color:var(--ambert)}
-.chip.new{background:var(--ok);border-color:var(--ok);color:#fff}
-@media (prefers-color-scheme:dark){.chip.new{color:#06281b}}
-.meta{color:var(--soft);margin-top:6px}
-.frist{font-weight:650;color:var(--ink)}.frist.snart{color:var(--bad)}
-.acts{display:flex;gap:6px;margin-top:14px;flex-wrap:wrap}
-.acts a{background:var(--btn);color:var(--btnt);flex:1 0 100%}
-.acts button{border:1px solid var(--line);padding:0 8px;flex:1}
-.acts button[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:var(--ambert)}
-.tom{padding:26px 22px;text-align:center}
-.tom p{color:var(--soft);margin-top:6px}
-section.valg{padding:20px 18px;margin-top:26px}
-.valg h2{margin-bottom:4px}.valg>p{color:var(--soft);font-size:16px;margin-bottom:12px}
-.zips{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
-.zips button{border:1px solid var(--line);justify-content:flex-start;font-weight:500;padding:0 10px;white-space:nowrap;font-size:15px}
-.zips button[aria-pressed=true]{background:var(--amber);border-color:var(--amber);color:var(--ambert);font-weight:650}
-label.sw{display:flex;gap:14px;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--line);cursor:pointer;min-height:46px}
-label.sw span{flex:1}
-label.sw input{appearance:none;width:52px;height:31px;border-radius:99px;background:var(--line);position:relative;flex:none;transition:background .2s;cursor:pointer}
-label.sw input::after{content:"";position:absolute;width:25px;height:25px;border-radius:50%;background:#fff;top:3px;left:3px;transition:transform .2s}
-label.sw input:checked{background:var(--ok)}label.sw input:checked::after{transform:translateX(21px)}
-.kilder{list-style:none;padding:0;margin-top:22px;font-size:15px;color:var(--soft)}
-.kilder li{display:flex;justify-content:space-between;gap:12px;padding:7px 4px}
-.kilder .fejl{color:var(--bad)}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 18px);max-width:560px;margin:auto;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:16px;font-weight:550;opacity:0;transform:translateY(12px);transition:.25s;pointer-events:none}
-#toast.show{opacity:1;transform:none}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
 <header class="hero">
-  <button id="bell" aria-label="Tjek nu"><svg viewBox="0 0 92 104" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdc85"/><stop offset="1" stop-color="#ee9e2c"/></linearGradient></defs><path d="M22 8h48" stroke="var(--ink)" stroke-width="6" stroke-linecap="round"/><g class="swing"><path d="M46 8v12" stroke="var(--ink)" stroke-width="4"/><circle cx="46" cy="87" r="8" fill="var(--ink)"/><path d="M46 17c-5 0-8 3-8 7-14 4-22 15-22 30v16L8 81c-2 3 0 7 4 7h68c4 0 6-4 4-7l-8-11V54c0-15-8-26-22-30 0-4-3-7-8-7z" fill="url(#g)"/><path d="M27 60V53c0-8 4-14 10-18" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none" opacity=".65"/></g></svg></button>
-  <div><h1>Skoleklokken</h1><p class="sub" id="status" aria-live="polite">Henter job …</p></div>
+  <button id="bell" aria-label="Tjek efter nye job nu"><svg viewBox="0 0 120 124" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe89a"/><stop offset=".55" stop-color="#ffb52e"/><stop offset="1" stop-color="#ff6f5e"/></linearGradient><linearGradient id="led" x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".35"/><stop offset=".65"/><stop offset="1"/></linearGradient></defs><circle class="ring1" cx="60" cy="62" r="56"/><g class="swing"><path d="M60 14c-6 0-9 4-9 9-17 4-27 18-27 36v20L13 94c-3 4 0 9 5 9h84c5 0 8-5 5-9L96 79V59c0-18-10-32-27-36 0-5-3-9-9-9z" fill="url(#g)"/><path d="M36 64v-6c0-11 5-18 13-23" stroke="#fff" stroke-width="5" stroke-linecap="round" fill="none" opacity=".7"/><g class="eyes" fill="#2b1330"><ellipse cx="48" cy="67" rx="5" ry="6.5"/><ellipse cx="72" cy="67" rx="5" ry="6.5"/><circle cx="50" cy="64.5" r="1.8" fill="#fff"/><circle cx="74" cy="64.5" r="1.8" fill="#fff"/></g><path class="mouth" d="M52 80q8 7 16 0" stroke="#2b1330" stroke-width="3.5" stroke-linecap="round" fill="none"/><ellipse cx="39" cy="77" rx="5" ry="3" fill="#ff4f7b" opacity=".55"/><ellipse cx="81" cy="77" rx="5" ry="3" fill="#ff4f7b" opacity=".55"/><path d="M51 106a9 9 0 0 0 18 0z" fill="#ff8f4a"/></g></svg></button>
+  <div><h1>Skoleklokken</h1><p id="status" aria-live="polite">Vågner …</p></div>
 </header>
-<div id="call" class="glass" hidden></div>
-<nav class="tabs" aria-label="Vis"><button data-tab="alle" aria-pressed="true">Alle</button><button data-tab="gemt" aria-pressed="false">Gemt</button><button data-tab="sogt" aria-pressed="false">Søgt</button></nav>
-<main id="jobs"></main>
-<section class="valg glass">
-  <h2>Hvor må jobbet ligge?</h2><p>Vælg et eller flere steder.</p>
-  <div class="zips" id="zips"></div>
-  <label class="sw"><span>Ring også ved lærerjob, der kun nævner andre fag</span><input type="checkbox" id="other"></label>
-</section>
-<ul class="kilder" id="kilder"></ul>
-<div id="toast" role="status"></div>
-<script>
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
-let prefs = load("prefs", { zips: ["9800"], other: false });
-let marks = load("marks", {}); // id -> {gemt, sogt, skjult, job}
-let data = { jobs: [], sources: {}, zips: { 9800: "Hjørring" } }, tab = "alle", sub = null, loaded = false;
-const lastVisit = load("visit", null);
-
-const toast = (t) => { const el = $("#toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 4200); };
-async function call(path, body) {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(d.error || "Noget gik galt. Prøv igen om lidt.");
-  return d;
-}
-const wants = (j) => (j.zip ? prefs.zips.includes(j.zip) : prefs.zips.includes("9800")) && (j.level !== "andre" || prefs.other);
-const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 6e4); return m < 2 ? "lige nu" : m < 60 ? `for ${m} min. siden` : m < 1440 ? `for ${Math.round(m / 60)} t. siden` : `for ${Math.round(m / 1440)} dage siden`; };
-const M = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
-function frist(d) {
-  if (!d) return "Ingen frist oplyst";
-  const now = new Date(), n = Math.round((Date.parse(d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-  const when = n < 0 ? "udløbet" : n === 0 ? "i dag" : n === 1 ? "i morgen" : `om ${n} dage`;
-  return `<span class="frist ${n <= 5 ? "snart" : ""}">Frist ${+d.slice(8)}. ${M[+d.slice(5, 7) - 1]}</span> (${when})`;
-}
-
-function card(j) {
-  const m = marks[j.id] || {};
-  const isNew = lastVisit && j.firstSeen > lastVisit;
-  const chips = [isNew && !m.sogt ? `<span class="chip new">Ny</span>` : "", ...(j.mine || []).map((s) => `<span class="chip mine">${esc(s)}</span>`), ...(j.other || []).slice(0, 4).map((s) => `<span class="chip">${esc(s)}</span>`)].join("");
-  const b = (k, on, off) => `<button data-act="${k}" aria-pressed="${!!m[k]}">${m[k] ? on : off}</button>`;
-  return `<article class="job glass" data-id="${esc(j.id)}">${chips ? `<div class="chips">${chips}</div>` : ""}<h2>${esc(j.title)}</h2>
-  <p class="meta">${esc([j.employer, j.town ? `${j.zip} ${j.town}` : "Hjørring Kommune"].filter((x, i, a) => x && a.indexOf(x) === i).join(" · "))}<br>${frist(j.deadline)}</p>
-  <div class="acts"><a class="btn" href="${esc(/^https?:/.test(j.url) ? j.url : "#")}" target="_blank" rel="noopener">Se opslaget</a>${b("gemt", "Gemt", "Gem")}${b("sogt", "Søgt ✓", "Søgt")}${tab === "alle" ? `<button data-act="skjult">Skjul</button>` : ""}</div></article>`;
-}
-function render() {
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
-  const rank = { top: 0, god: 1, andre: 2 };
-  const jobs = tab === "alle" ? data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult) : Object.values(marks).filter((m) => m[tab] && m.job).map((m) => data.jobs.find((j) => j.id === m.job.id) || m.job);
-  jobs.sort((a, b) => rank[a.level] - rank[b.level] || (a.deadline || "9").localeCompare(b.deadline || "9"));
-  const places = prefs.zips.map((z) => data.zips[z]).join(", ").replace(/, ([^,]*)$/, " og $1");
-  const empty = { alle: loaded ? ["Ingen lærerjob lige nu", `Jeg holder øje med ${places}${sub ? " og ringer, så snart der kommer et." : "."}`] : null, gemt: ["Ingen gemte job", "Tryk Gem på et job, så ligger det her."], sogt: ["Ingen endnu", "Tryk Søgt, når du har sendt en ansøgning."] }[tab];
-  $("#jobs").innerHTML = jobs.length ? jobs.map(card).join("") : empty ? `<div class="tom glass"><h2>${empty[0]}</h2><p>${esc(empty[1])}</p></div>` : "";
-  $("#zips").innerHTML = Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${z} ${esc(t)}</button>`).join("");
-  $("#other").checked = prefs.other;
-  if (loaded) {
-    $("#status").textContent = data.lastRun ? `Sidst tjekket ${ago(data.lastRun)}` : "Første tjek er på vej";
-    const names = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet" };
-    $("#kilder").innerHTML = Object.entries(names).map(([k, n]) => { const s = data.sources[k]; return `<li><span>${n}</span><span class="${s?.failSince ? "fejl" : ""}">${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses lige nu" : "tjekket " + ago(s.okAt)}</span></li>`; }).join("");
-  }
-  renderCall();
-}
-function renderCall() {
-  const el = $("#call"), ios = /iPhone|iPad/.test(navigator.userAgent), can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  el.hidden = false; el.classList.toggle("on", !!sub);
-  if (sub) el.innerHTML = `<p>Klokken er slået til</p><button class="quiet" id="off">Slå fra</button>`;
-  else if (!can) el.innerHTML = ios ? `<h2>Læg appen på hjemmeskærmen</h2><p style="margin-bottom:0">Tryk på Del-knappen i Safari og vælg “Føj til hjemmeskærm”. Åbn den derfra, så kan klokken slås til.</p>` : `<h2>Åbn i Chrome</h2><p style="margin-bottom:0">Denne browser kan ikke vise notifikationer.</p>`;
-  else if (Notification.permission === "denied") el.innerHTML = `<h2>Notifikationer er blokeret</h2><p style="margin-bottom:0">Tillad notifikationer for Skoleklokken i telefonens indstillinger, og åbn appen igen.</p>`;
-  else el.innerHTML = `<h2>Få besked med det samme</h2><p>Klokken ringer på telefonen, når der kommer et nyt job til dig.</p><button class="main" id="on">Slå klokken til</button>`;
-}
-async function pushOn() {
-  const btn = $("#on"); btn.disabled = true; btn.textContent = "Et øjeblik …";
-  try {
-    if ((await Notification.requestPermission()) !== "granted") return toast("Tryk Tillad for at få besked om nye job");
-    const reg = await navigator.serviceWorker.ready;
-    const { publicKey } = await call("/api/push/key");
-    const b = publicKey.replace(/-/g, "+").replace(/_/g, "/");
-    const key = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
-    const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-    const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs });
-    sub = s; ringBell(); toast(r.warning || "Klokken er slået til 🔔");
-  } catch (e) { toast(e.message); } finally { renderCall(); render(); }
-}
-async function pushOff() {
-  try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Klokken er slået fra"); } catch (e) { toast(e.message); }
-  render();
-}
-let syncT;
-function setPrefs() {
-  save("prefs", prefs); render();
-  if (sub) { clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs }).then(() => toast("Gemt")).catch((e) => toast("Ikke gemt: " + e.message)), 700); }
-}
-const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void b.offsetWidth; b.classList.add("ring"); };
-async function refresh() {
-  try { data = await call("/api/jobs"); loaded = true; render(); }
-  catch { $("#status").textContent = navigator.onLine ? "Kunne ikke hente job. Prøv igen." : "Ingen internet"; renderCall(); }
-}
-async function check() {
-  const b = $("#bell"); if (b.classList.contains("busy")) return;
-  b.classList.add("busy"); $("#status").textContent = "Leder efter job …";
-  try { const r = await call("/api/check", {}); await refresh(); toast(r.fresh ? "Der er lige tjekket" : "Færdig med at tjekke"); } catch (e) { toast(e.message); render(); }
-  b.classList.remove("busy");
-}
-function open(hash) {
-  const id = decodeURIComponent((hash || "").slice(1)); if (!id) return;
-  tab = "alle"; render();
-  const el = [...document.querySelectorAll(".job")].find((x) => x.dataset.id === id);
-  if (el) { el.classList.add("hit"); el.scrollIntoView({ block: "center" }); }
-}
-document.addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  if (b.id === "bell") return check();
-  if (b.id === "on") return pushOn();
-  if (b.id === "off") return pushOff();
-  if (b.dataset.tab) { tab = b.dataset.tab; return render(); }
-  if (b.dataset.zip) {
-    const z = b.dataset.zip, has = prefs.zips.includes(z);
-    if (has && prefs.zips.length === 1) return toast("Vælg mindst ét sted");
-    prefs.zips = has ? prefs.zips.filter((x) => x !== z) : [...prefs.zips, z]; return setPrefs();
-  }
-  if (b.dataset.act) {
-    const id = b.closest(".job").dataset.id, k = b.dataset.act, job = data.jobs.find((j) => j.id === id) || marks[id]?.job;
-    marks[id] = { ...marks[id], job, [k]: !marks[id]?.[k] }; save("marks", marks); render();
-    if (k === "skjult") toast("Jobbet er skjult");
-  }
-});
-$("#other").addEventListener("change", (e) => { prefs.other = e.target.checked; setPrefs(); });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-(async () => {
-  render();
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.addEventListener("message", async (e) => { if (e.data?.open) { await refresh(); open(e.data.open); } });
-    navigator.serviceWorker.register("sw.js").then((r) => r.pushManager?.getSubscription()).then((s) => { sub = s || null; render(); }).catch(() => {});
-  }
-  await refresh(); save("visit", new Date().toISOString()); open(location.hash);
-})();
-</script>
+<div class="strip" aria-hidden="true"></div>
+<main id="view"></main>
+<nav id="nav" aria-label="Menu">
+  <button data-go="job"><svg viewBox="0 0 24 24"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/></svg>Job</button>
+  <button data-go="mine"><svg viewBox="0 0 24 24"><path d="M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z"/></svg>Mine</button>
+  <button data-go="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg>Klokken</button>
+  <button data-go="mig"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1-5 4-7 8-7s7 2 8 7"/></svg>Mig</button>
+</nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" popover="manual"></div>
+<script src="app.js"></script>
 </body>
 </html>

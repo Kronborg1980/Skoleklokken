@@ -53,7 +53,12 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
 
     let n = 0;
     for (const j of Object.values(state.jobs)) {
-      if (j.done || n >= MAX_DETAILS) continue;
+      if (n >= MAX_DETAILS) continue;
+      if (j.done && j.teacher && !j.txt && (j.source !== "jobnet" || (j.readable && page))) { // fundet før AI'en kom til: hent teksten nu
+        n++;
+        try { await env.KV.put("text:" + j.id, (await fetchDetail(env, j, page, now)).text.slice(0, 9000), { expirationTtl: 150 * 86400 }); j.txt = 1; } catch (e) { console.error("tekst", j.id, e); }
+      }
+      if (j.done) continue;
       if (j.source === "jobnet" && j.readable && !page && j.tries < 2) continue; // venter på næste browser-tur
       n++;
       let d = null;
@@ -61,6 +66,8 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
       if (!d && j.tries < 2) continue;
       if (d) { j.zip ||= ZIPS[d.zip] ? d.zip : d.zip ? "andet" : null; j.deadline = d.deadline || j.deadline; }
       Object.assign(j, classify(j, d?.text || ""), { done: true });
+      if (j.teacher) j.txt = d ? 1 : 0;
+      if (j.teacher) await env.KV.put("text:" + j.id, (d?.text || j.teaser || "").slice(0, 9000), { expirationTtl: 150 * 86400 }); // til AI'en
       delete j.teaser;
     }
   } finally { if (browser) await browser.close().catch(() => {}); }
@@ -75,7 +82,7 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
   downs.forEach((k) => (src(k).alerted = true));
   await env.KV.put("state", JSON.stringify(state)); // gem før der ringes
 
-  await ring(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), push, downs);
+  await ring(env, Object.values(state.jobs).filter((j) => j.done && j.teacher), push, downs, now);
   return state;
 }
 
@@ -84,12 +91,13 @@ export function message(jobs) {
   return jobs.map((j) => ({
     title: j.level === "top" ? `Nyt job med ${list(j.mine)} 🔔` : "Nyt lærerjob 🔔",
     body: [j.title, [j.employer, ZIPS[j.zip]].filter(Boolean).join(", "), j.deadline ? `Frist ${+j.deadline.slice(8)}/${+j.deadline.slice(5, 7)}` : ""].filter(Boolean).join("\n").slice(0, 400),
-    tag: j.id.slice(0, 60), url: `./#${encodeURIComponent(j.id)}`, ids: [j.id],
+    tag: j.id.slice(0, 60), url: `./#job=${encodeURIComponent(j.id)}`, actions: [{ action: "skriv", title: "Lav udkast" }, { action: "se", title: "Se jobbet" }], ids: [j.id],
   }));
 }
 const list = (a) => { const l = a.map((s) => s.toLowerCase()); return l.length > 1 ? l.slice(0, -1).join(", ") + " og " + l.at(-1) : l[0]; };
 
-async function ring(env, jobs, push, downs) {
+async function ring(env, jobs, push, downs, now) {
+  const h = hourDK(now), today = now.toISOString().slice(0, 10);
   const { keys } = await env.KV.list({ prefix: "sub:" });
   const alive = new Set(jobs.map((j) => j.id));
   for (const { name } of keys) {
@@ -100,13 +108,20 @@ async function ring(env, jobs, push, downs) {
     let changed = false, expired = false;
     const msgs = message(fresh);
     for (const k of downs) msgs.push({ title: "Skoleklokken har et problem", body: `Jeg har ikke kunnet læse ${SOURCE_NAMES[k]} i et døgn. Bed Lasse om at se på det.`, tag: "fejl-" + k, url: "./", ids: [] });
-    for (const { ids, ...payload } of msgs) {
+    // Gemte job, hvor fristen nærmer sig
+    const reminded = new Set(s.reminded || []);
+    if (h >= 8 && h < 20) for (const j of jobs) {
+      if (!j.deadline || !(s.follow || []).includes(j.id) || reminded.has(j.id)) continue;
+      const left = daysBetween(today, j.deadline);
+      if (left >= 0 && left <= 2) msgs.push({ title: left === 0 ? "Sidste frist er i dag ⏰" : left === 1 ? "Fristen er i morgen ⏰" : "Fristen er om 2 dage ⏰", body: j.title, tag: "frist-" + j.id.slice(0, 50), url: `./#job=${encodeURIComponent(j.id)}`, ids: [], remind: j.id });
+    }
+    for (const { ids, remind, ...payload } of msgs) {
       const r = await push(s.sub, payload);
-      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; }
+      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; if (remind) { reminded.add(remind); changed = true; } }
       else if (r.state === "expired") { expired = true; break; }
       else console.error("push", r.detail); // prøves igen ved næste tjek
     }
     if (expired) await env.KV.delete(name);
-    else if (changed) await env.KV.put(name, JSON.stringify({ ...s, notified: [...seen].filter((i) => alive.has(i)) }));
+    else if (changed) await env.KV.put(name, JSON.stringify({ ...s, reminded: [...reminded].filter((i) => alive.has(i)), notified: [...seen].filter((i) => alive.has(i)) }));
   }
 }

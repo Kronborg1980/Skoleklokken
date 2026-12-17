@@ -14,7 +14,15 @@ Jobagent, der leder efter lærerjob omkring 9800 Hjørring og ringer på telefon
 3. Tryk Deploy. KV, tidsplan og nøgler oprettes af sig selv – der skal ikke lægges hemmeligheder ind.
 4. Åbn `https://skoleklokken.kronborgnielsen.workers.dev` på telefonen, føj til hjemmeskærm og tryk **Slå klokken til**.
 
+## AI-delen
+Læg to hemmeligheder ind i Cloudflare (Settings → Variables and Secrets, type Secret):
+- `GEMINI_API_KEY` – nøgle fra Google AI Studio
+- `APP_KODE` – en kode, familien selv finder på. Den låser AI-delen op i appen.
+
+Højst 120 AI-kald om dagen. Profil, CV og ansøgninger gemmes kun på telefonen.
+
 ## Filer
+- `src/ai.mjs` – vurdering, udkast, coach, feedback, chat og øvesamtale
 - `src/agent.mjs` – hent, vurdér, gem, ring
 - `src/sources.mjs` – de tre kilder
 - `src/match.mjs` – hvad tæller som lærerjob, fag, postnumre

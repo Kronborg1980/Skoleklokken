@@ -2,6 +2,7 @@ import puppeteer from "@cloudflare/puppeteer";
 import { sendWebPush, createVapidKeys, validateSubscription } from "./web-push.mjs";
 import { runAgent, cleanJob } from "./agent.mjs";
 import { cleanPrefs, ZIPS } from "./match.mjs";
+import { handleAi, aiReady } from "./ai.mjs";
 
 const json = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 const MAX_SUBS = 20;
@@ -24,7 +25,7 @@ const deps = (env) => ({
 async function api(req, env, path) {
   if (req.method === "GET" && path === "/api/jobs") {
     const s = (await env.KV.get("state", "json")) || { jobs: {}, sources: {} };
-    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince }])), lastRun: s.lastRun || null, zips: ZIPS });
+    return json({ jobs: Object.values(s.jobs).filter((j) => j.teacher && j.done).map(cleanJob), sources: Object.fromEntries(Object.entries(s.sources).map(([k, v]) => [k, { okAt: v.okAt, triedAt: v.triedAt, failSince: v.failSince, error: v.failSince ? v.error : undefined }])), lastRun: s.lastRun || null, zips: ZIPS, ai: aiReady(env) });
   }
   if (req.method === "GET" && path === "/api/push/key") return json({ publicKey: (await vapid(env)).publicKey });
   if (req.method !== "POST") return json({ error: "Findes ikke" }, 404);
@@ -39,6 +40,7 @@ async function api(req, env, path) {
   let body;
   try { body = await req.json(); } catch { return json({ error: "Ugyldig forespørgsel" }, 400); }
 
+  if (path === "/api/ai") { const r = await handleAi(env, body); return json(r.data, r.status); }
   if (path === "/api/push/subscribe") {
     let sub;
     try { sub = validateSubscription(body.subscription); } catch (e) { return json({ error: e.message }, 400); }
@@ -49,7 +51,7 @@ async function api(req, env, path) {
     // Job, der allerede ligger i listen, giver ikke besked – kun nye (gælder også, når man tilføjer et postnummer)
     const s = (await env.KV.get("state", "json")) || { jobs: {} };
     const known = Object.values(s.jobs).filter((j) => j.done).map((j) => j.id);
-    await env.KV.put(key, JSON.stringify({ sub, prefs, notified: [...new Set([...(old?.notified || []), ...known])] }));
+    await env.KV.put(key, JSON.stringify({ sub, prefs, follow: (Array.isArray(body.follow) ? body.follow : []).map((x) => String(x).slice(0, 400)).slice(0, 60), reminded: old?.reminded || [], notified: [...new Set([...(old?.notified || []), ...known])] }));
     if (!old) {
       const r = await deps(env).push(sub, { title: "Klokken er sat til 🔔", body: "Jeg ringer, så snart der er et nyt lærerjob til dig.", tag: "velkommen", url: "./" });
       if (r.state !== "accepted") return json({ ok: true, warning: r.detail });

@@ -1,5 +1,5 @@
-const CACHE = "klokke-v1";
-const SHELL = ["./", "./font.woff2", "./icon-192.png", "./manifest.webmanifest"];
+const CACHE = "klokke-v3";
+const SHELL = ["./", "./style.css", "./app.js", "./font.woff2", "./icon-192.png", "./manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {
@@ -11,11 +11,13 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(d.title || "Skoleklokken 🔔", { body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "icon-192.png", badge: "badge-96.png", lang: "da", vibrate: [120, 60, 120, 60, 240], data: { url: d.url || "./" } }));
+  e.waitUntil(self.registration.showNotification(d.title || "Skoleklokken 🔔", { body: d.body || "", tag: d.tag, renotify: !!d.tag, icon: "icon-192.png", badge: "badge-96.png", lang: "da", vibrate: [120, 60, 120, 60, 240], actions: Array.isArray(d.actions) ? d.actions.slice(0, 2) : [], data: { url: d.url || "./" } }));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const url = new URL(e.notification.data?.url || "./", self.registration.scope).href;
+  let to = e.notification.data?.url || "./";
+  if (e.action === "skriv") to = to.replace("#job=", "#skriv=");
+  const url = new URL(to, self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (l) => {
     if (!l.length) return self.clients.openWindow(url);
     l[0].postMessage({ open: new URL(url).hash });
