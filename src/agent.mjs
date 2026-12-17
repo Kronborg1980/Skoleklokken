@@ -21,7 +21,9 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
     catch (e) { console.error("kilde", name, e); s.failSince ||= iso; s.error = String(e.message || e).slice(0, 140); return []; }
   };
 
-  let found = (await Promise.all([run("kommune", () => fetchKommune(env)), run("laererjob", () => fetchLaererjob(env, now))])).flat();
+  // jobbank.dk afviser servere (403). Kilden er derfor slukket, medmindre JOBBANK_BASE sættes efter aftale med dem.
+  if (!env.JOBBANK_BASE) delete state.sources.kommune;
+  let found = (await Promise.all([...(env.JOBBANK_BASE ? [run("kommune", () => fetchKommune(env))] : []), run("laererjob", () => fetchLaererjob(env, now))])).flat();
 
   let browser = null, page = null;
   const jn = src("jobnet"), h = hourDK(now);
@@ -78,7 +80,7 @@ export async function runAgent(env, { now, openBrowser, push }, opt = {}) {
   }
   state.lastRun = iso;
 
-  const downs = Object.keys(SOURCE_NAMES).filter((k) => { const s = src(k); return s.failSince && !s.alerted && now - Date.parse(s.failSince) > DOWN_ALERT_H * 3600e3; });
+  const downs = Object.keys(SOURCE_NAMES).filter((k) => { const s = state.sources[k]; return s?.failSince && !s.alerted && now - Date.parse(s.failSince) > DOWN_ALERT_H * 3600e3; });
   downs.forEach((k) => (src(k).alerted = true));
   await env.KV.put("state", JSON.stringify(state)); // gem før der ringes
 

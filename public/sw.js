@@ -1,4 +1,4 @@
-const CACHE = "klokke-v3";
+const CACHE = "klokke-v4";
 const SHELL = ["./", "./style.css", "./app.js", "./font.woff2", "./icon-192.png", "./manifest.webmanifest"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));

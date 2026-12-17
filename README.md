@@ -3,8 +3,8 @@
 Jobagent, der leder efter lærerjob omkring 9800 Hjørring og ringer på telefonen, når der kommer et nyt.
 
 ## Sådan virker den
-- **Hver halve time:** Hjørring Kommunes opslag (via jobbank.dk) og lærerjob.dk.
-- **Hver anden time kl. 6–23:** Jobnet, læst i Cloudflares browser.
+- **Hver halve time:** lærerjob.dk.
+- **Hver anden time kl. 6–23:** Jobnet, læst i Cloudflares browser. Her ligger også kommunernes opslag.
 - Den finder lærerjob, læser opslaget og ser, om det nævner dansk, engelsk eller tysk.
 - Kan en kilde ikke læses i et døgn, sender den en besked om det.
 
@@ -24,7 +24,7 @@ Højst 120 AI-kald om dagen. Profil, CV og ansøgninger gemmes kun på telefonen
 ## Filer
 - `src/ai.mjs` – vurdering, udkast, coach, feedback, chat og øvesamtale
 - `src/agent.mjs` – hent, vurdér, gem, ring
-- `src/sources.mjs` – de tre kilder
+- `src/sources.mjs` – kilderne (jobbank.dk er slukket, fordi den afviser servere)
 - `src/match.mjs` – hvad tæller som lærerjob, fag, postnumre
 - `public/` – appen
 
