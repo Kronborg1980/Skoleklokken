@@ -278,3 +278,24 @@ label.sw input:checked{box-shadow:none}
 .over{color:var(--soft)}
 .jkm,.jkm svg{color:var(--ink);stroke:var(--soft)}
 .chip.mine{color:#0b0e18;background:#e9ecf3;font-weight:650}
+
+/* v4 – overblik */
+.sek{display:flex;align-items:center;gap:10px;margin:24px 4px 10px;font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--soft);font-weight:680}
+.sek em{font-style:normal;font-size:12px;background:var(--glass2);border-radius:99px;padding:2px 8px;color:var(--ink);letter-spacing:0}
+.sek em:empty{display:none}
+.sek::after{content:"";flex:1;height:1px;background:var(--line)}
+.sek.ny span{color:var(--ok)}.sek.ny em{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.seg+.sek{margin-top:12px}
+.job{padding:16px 16px 14px;margin-bottom:10px;border-radius:20px}
+.job h2{font-size:17.5px;line-height:1.28;font-weight:640}
+.job .tags{margin-bottom:8px}
+.job .hvor{font-size:14.5px;margin-top:3px}
+.job .fit{background:none;padding:0;margin-top:10px;gap:9px}
+.job .fit i{width:8px;height:8px;margin-top:7px}
+.job .fit b{font-size:15.5px;font-weight:620}.job .fit small{font-size:13.5px}
+.job .jbund{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);font-size:14px}
+.nudge.slim{min-height:0;padding:10px 12px;border-radius:16px}.nudge.slim .nik{width:32px;height:32px;border-radius:10px}.nudge.slim .nik svg{width:18px;height:18px}
+.nudge.slim b{font-size:15px}.nudge.slim small{font-size:13.5px}
+#nav button{position:relative}
+#nav button.prik::after{content:"";position:absolute;top:8px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--bad);border:2px solid #141826}
+.tags:empty{display:none}

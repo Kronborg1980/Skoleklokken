@@ -194,7 +194,7 @@ function card(j) {
   const m = marks[j.id] || {}, a = matchOk(j), f = fristInfo(j), v = vej(j);
   const tags = [nyJob(j) ? `<span class="tag ny">Ny</span>` : "", a?.niveau ? `<span class="tag ai">${IK.ai}${esc(a.niveau[0].toUpperCase() + a.niveau.slice(1))} match</span>` : "", m.status ? `<span class="tag st">${STATUS[m.status]}</span>` : "", j.sure === false ? `<span class="tag">Fra nettet</span>` : ""].join("");
   const sted = [j.employer, j.town].filter(Boolean).join(" · ");
-  return `<button class="job glass ${hot(j) ? "led" : ""}" data-job="${esc(j.id)}">${tags ? `<span class="tags">${tags}</span>` : ""}<h2>${esc(j.title)}</h2>${sted ? `<p class="hvor">${esc(sted)}</p>` : ""}${fitHtml(j)}${a?.kort ? `<p class="dom">${esc(a.kort)}</p>` : ""}
+  return `<button class="job glass ${hot(j) ? "led" : ""}" data-job="${esc(j.id)}">${tags ? `<span class="tags">${tags}</span>` : ""}<h2>${esc(j.title)}</h2>${sted ? `<p class="hvor">${esc(sted)}</p>` : ""}${fitHtml(j)}
     <span class="jbund"><span class="jf ${f.n <= 5 ? "snart" : ""}">${IK.ur}<b>${f.txt}</b>${f.w ? `<em>${f.w}</em>` : ""}</span>${v ? `<span class="jkm">${v.bil ? IK.bil : IK.pin}${v.kort}</span>` : ""}</span>${f.n < 99 && f.n >= 0 ? `<i class="tidbar ${f.n <= 5 ? "snart" : ""}" style="--p:${Math.max(.04, Math.min(1, f.n / 30)).toFixed(2)}"></i>` : ""}</button>`;
 }
 // Øverst i jobbets detaljer
@@ -392,12 +392,23 @@ const FILTRE = () => [["alle", "Alle", () => true], ...(bred() ? [] : [["fag", "
 const filtre = (jobs) => { const f = FILTRE(); if (!f.some((x) => x[0] === filt)) filt = "alle"; return jobs.length ? `<div class="seg" role="tablist">${f.map(([k, t, ok]) => { const n = jobs.filter(ok).length; return `<button role="tab" data-filt="${k}" aria-selected="${filt === k}" ${n || k === "alle" ? "" : "disabled"}>${t}<span>${n}</span></button>`; }).join("")}</div>` : ""; };
 const filtrer = (jobs) => { const f = FILTRE().find((x) => x[0] === filt); return f ? jobs.filter(f[2]) : jobs; };
 const nudge = (attr, titel, tekst, ik = IK.pil) => `<button class="nudge glass" ${attr}><span class="nik">${ik}</span><span><b>${titel}</b><small>${tekst}</small></span>${IK.pil}</button>`;
+const tynd = (attr, titel, tekst, ik) => nudge(attr, titel, tekst, ik).replace('class="nudge glass"', 'class="nudge glass slim"');
+const sek = (t, n, k = "") => `<h3 class="sek ${k}"><span>${t}</span><em>${n}</em></h3>`;
+// Deler listen op, så nye job står for sig
+function sektioner(vis, max = 1e9) {
+  if (filt !== "alle") return vis.slice(0, max).map(card).join("");
+  const ny = vis.filter(nyJob), rest = vis.filter((j) => !nyJob(j)), fag = bred() ? [] : rest.filter((j) => mine(j).length), andre = bred() ? rest : rest.filter((j) => !mine(j).length);
+  let plads = max; const del = (l) => { const x = l.slice(0, Math.max(0, plads)); plads -= x.length; return x; };
+  const g = [[ny, "Nye job", "ny"], [fag, "Passer til dine fag", ""], [andre, bred() ? "Alle job" : "Andre lærerjob", ""]].map(([l, t, k]) => { const x = del(l); return x.length ? sek(t, l.length, k) + x.map((j) => k === "ny" ? card(j).replace('<span class="tag ny">Ny</span>', "") : card(j)).join("") : ""; }).join("");
+  return g;
+}
+const opsMangler = () => loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
 // Kun det vigtigste: først notifikationer, så det der mangler i opsætningen
 function beskedLinje(mgl) {
   const kan = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window, klokke = MIGIK.besked[1];
-  if (!sub && kan && Notification.permission === "default") return nudge(`data-do="pushOn"`, "Slå notifikationer til", "Så får du besked, når der kommer et job til dig", klokke);
-  if (!sub) return nudge(`data-side="besked"`, ios && !kan ? "Læg appen på hjemmeskærmen" : "Notifikationer er slået fra", ios && !kan ? "Så kan klokken ringe til dig" : "Tryk for at slå dem til igen", klokke);
-  return mgl ? nudge(`data-go="mig"`, `Opsætningen mangler ${mgl} ${mgl === 1 ? "ting" : "ting"}`, "Tryk for at se, hvad der mangler", MIGIK.nogler[1]) : "";
+  if (!sub && kan && Notification.permission === "default") return tynd(`data-do="pushOn"`, "Slå notifikationer til", "Så får du besked, når der kommer et job til dig", klokke);
+  if (!sub) return tynd(`data-side="besked"`, ios && !kan ? "Læg appen på hjemmeskærmen" : "Notifikationer er slået fra", ios && !kan ? "Så kan klokken ringe til dig" : "Tryk for at slå dem til igen", klokke);
+  return "";
 }
 const valgKort = () => `<div class="card glass led"><h2>Hvad leder du efter?</h2><div class="veje"><button data-type="laerer"><b>Lærerjob</b><span>Vælg dine fag, så viser jeg de rigtige skoler først.</span></button><button data-type="bred"><b>Alle slags job</b><span>Butik, rengøring, lager, omsorg og meget mere. Også uden uddannelse.</span></button></div></div>`;
 const VIEWS = {
@@ -414,10 +425,10 @@ const VIEWS = {
     const opsCard = beskedLinje(mgl), vis = filtrer(jobs);
     if (!prefs.mode) return valgKort() + beskedLinje(0);
     if (bred()) return opsCard + ringKort() + nudge(`data-side="soeg"`, soeg().length ? esc(soeg().join(", ")) : "Alle brancher", `${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km` : ""}`, MIGIK.soeg[1]) + filtre(jobs)
-      + (vis.slice(0, flere).map(card).join("") || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
+      + (sektioner(vis, flere) || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
       + (vis.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${vis.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return opsCard + ringKort() + filtre(jobs) + (vis.map(card).join("") || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
-      + nearCard + dybKnap()
+    return opsCard + ringKort() + filtre(jobs) + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+      + sek("Mere", "", "mere") + nearCard + dybKnap()
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
   mine() {
@@ -504,6 +515,7 @@ function render() {
     if (aaben && $("#opsaet") && !gemt) $("#opsaet").open = true;
   }
   document.querySelectorAll("#nav button").forEach((b) => b.dataset.go === view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  document.querySelector('#nav [data-go="mig"]')?.classList.toggle("prik", opsMangler() > 0);
   if (loaded && !$("#bell").classList.contains("busy")) { const n = data.jobs.filter((j) => wants(j) && !marks[j.id]?.skjult).length; $("#status").textContent = !data.lastRun ? "Gør mig klar til første tjek" : `${n ? (n === 1 ? "1 job til dig" : n + " job til dig") : "Holder øje"} · ${Date.now() - Date.parse(data.lastRun) < 12e4 ? "tjekket lige nu" : "tjekket " + kl(data.lastRun).replace("i dag ", "")}`; }
 }
 function go(v) { view = v; document.activeElement?.blur?.(); render(); scrollTo(0, 0); }
