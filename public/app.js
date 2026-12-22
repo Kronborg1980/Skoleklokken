@@ -213,13 +213,13 @@ function jobHoved(j) {
 }
 function pushCard() {
   const can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-  if (sub) return `<div class="ok glass"><b>Klokken er slået til</b><button class="plain" data-do="pushOff">Slå fra</button></div>`;
+  if (sub) return `<div class="ok glass"><b>Notifikationer er slået til</b><button class="plain" data-do="pushOff">Slå fra</button></div>`;
   const inst = installEvt ? `<button class="main" data-do="install">Installér som app</button>` : "";
   if (!can) return ios ? `<div class="card glass led"><h2>Læg appen på hjemmeskærmen</h2><p class="s">Tryk på Del i Safari, og vælg “Føj til hjemmeskærm”. Åbn den derfra, så kan du slå klokken til.</p></div>` : `<div class="card glass"><h2>Åbn appen i Chrome</h2><p class="s">Denne browser kan ikke vise notifikationer.</p></div>`;
   if (Notification.permission === "denied") return `<div class="card glass led"><h2>Lås op for notifikationer</h2><p class="s">Telefonen har sagt nej på forhånd, så du skal give lov ét sted:</p>${standalone()
     ? `<ol class="trin"><li>Hold fingeren på app-ikonet på hjemmeskærmen</li><li>Tryk på ⓘ og så <b>Notifikationer</b></li><li>Slå dem til, og kom tilbage hertil</li></ol>`
     : `<ol class="trin"><li>Tryk på ikonet til venstre for webadressen øverst</li><li>Tryk på <b>Tilladelser</b> og så <b>Notifikationer</b></li><li>Vælg <b>Tillad</b>, og kom tilbage hertil</li></ol>`}${inst || `<button class="main" data-do="pushOn">Prøv igen</button>`}</div>`;
-  return `<div class="card glass led"><h2>Få besked med det samme</h2><p class="s">Klokken ringer, når der kommer et nyt job til dig, og når en frist nærmer sig.</p><button class="main" data-do="pushOn">Tillad notifikationer</button>${installEvt ? `<button class="plain" style="width:100%;margin-top:6px" data-do="install">Installér som app</button>` : ""}</div>`;
+  return `<div class="card glass led"><h2>Få besked med det samme</h2><p class="s">Du får besked, når der kommer et nyt job til dig, og når en frist nærmer sig.</p><button class="main" data-do="pushOn">Tillad notifikationer</button>${installEvt ? `<button class="plain" style="width:100%;margin-top:6px" data-do="install">Installér som app</button>` : ""}</div>`;
 }
 /* ---------- Konto ---------- */
 const FAG = ["Tysk", "Dansk", "Engelsk", "Matematik", "Fysik/kemi", "Biologi", "Natur/teknologi", "Geografi", "Historie", "Samfundsfag", "Kristendom", "Idræt", "Musik", "Billedkunst", "Håndværk/design", "Madkundskab", "Fransk"];
@@ -395,7 +395,7 @@ const nudge = (attr, titel, tekst, ik = IK.pil) => `<button class="nudge glass" 
 // Kun det vigtigste: først notifikationer, så det der mangler i opsætningen
 function beskedLinje(mgl) {
   const kan = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window, klokke = MIGIK.besked[1];
-  if (!sub && kan && Notification.permission === "default") return nudge(`data-do="pushOn"`, "Slå notifikationer til", "Så ringer klokken, når der kommer et job til dig", klokke);
+  if (!sub && kan && Notification.permission === "default") return nudge(`data-do="pushOn"`, "Slå notifikationer til", "Så får du besked, når der kommer et job til dig", klokke);
   if (!sub) return nudge(`data-side="besked"`, ios && !kan ? "Læg appen på hjemmeskærmen" : "Notifikationer er slået fra", ios && !kan ? "Så kan klokken ringe til dig" : "Tryk for at slå dem til igen", klokke);
   return mgl ? nudge(`data-go="mig"`, `Opsætningen mangler ${mgl} ${mgl === 1 ? "ting" : "ting"}`, "Tryk for at se, hvad der mangler", MIGIK.nogler[1]) : "";
 }
@@ -662,7 +662,7 @@ async function subscribe() {
   const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, krav: tilServer(), follow: follow() }); sub = s; if (r.warning) toast(r.warning);
 }
-async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Klokken er slået fra"); } catch (e) { toast(e.message); } render(); }
+async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Notifikationer er slået fra"); } catch (e) { toast(e.message); } render(); }
 let nyT;
 function nySoegning() { save("prefs", prefs); sync(); render(); clearTimeout(nyT); nyT = setTimeout(refresh, 500); } // nye kriterier → ny liste
 let syncT, mailT;

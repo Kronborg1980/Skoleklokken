@@ -172,9 +172,9 @@ export async function laesNu(env, id, openBrowser, now) {
 export function message(jobs, prefs = {}) {
   const bredt = prefs.mode === "bred";
   jobs = [...jobs].sort((a, b) => rank(prefs, a) - rank(prefs, b));
-  if (jobs.length > 3) return [{ title: `${jobs.length} nye ${bredt ? "job" : "lærerjob"} 🔔`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
+  if (jobs.length > 3) return [{ title: `${jobs.length} nye ${bredt ? "job" : "lærerjob"}`, body: jobs.slice(0, 3).map((j) => j.title).join(" · "), tag: "flere", url: "./", ids: jobs.map((j) => j.id) }];
   return jobs.map((j) => ({
-    title: bredt ? "Nyt job 🔔" : hoved(prefs, j).length ? `Nyt job med ${list(hoved(prefs, j))} 🔔` : mine(prefs, j).length ? `Nyt lærerjob, gerne ${list(mine(prefs, j))} 🔔` : "Nyt lærerjob 🔔",
+    title: bredt ? "Nyt job" : hoved(prefs, j).length ? `Nyt job med ${list(hoved(prefs, j))}` : mine(prefs, j).length ? `Nyt lærerjob, gerne ${list(mine(prefs, j))}` : "Nyt lærerjob",
     body: [j.title, [j.employer, ZIPS[j.zip]].filter(Boolean).join(", "), j.deadline ? `Frist ${+j.deadline.slice(8)}/${+j.deadline.slice(5, 7)}` : ""].filter(Boolean).join("\n").slice(0, 400),
     tag: j.id.slice(0, 60), url: `./#job=${encodeURIComponent(j.id)}`, actions: [{ action: "skriv", title: "Lav udkast" }, { action: "se", title: "Se jobbet" }], ids: [j.id],
   }));

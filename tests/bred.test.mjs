@@ -16,7 +16,7 @@ test("hver person ser kun det, de søger", () => {
   assert.ok(wants(p, J("Sælger til butik"))); assert.ok(wants(p, J("Hjælp til hundepension"))); assert.ok(!wants(p, J("Rengøringsmedarbejder"))); assert.ok(!wants(p, J("Sælger til butik", { zip: "9900" })));
   assert.ok(!wants({ ...p, br: [], ord: [] }, J("Sygeplejerske"))); assert.ok(wants({ ...p, br: [], ord: [], ufag: false }, J("Sygeplejerske")));
   assert.ok(!wants(cleanPrefs({ zips: ["9800"] }), J("Lærer til Thise skole")), "lærere får ikke den brede liste"); assert.ok(!wants(p, { id: "x", title: "Sælger", zip: "9800" }));
-  assert.equal(message([J("Sælger til butik")], p)[0].title, "Nyt job 🔔");
+  assert.equal(message([J("Sælger til butik")], p)[0].title, "Nyt job");
 });
 test("samme job gemmes én gang, og udløbne ryddes", async () => {
   const b = { jobs: {} }, env = { KV: { put: async () => {} } }, f = { id: "a", title: "Sælger", zip: "9800", deadline: "2026-12-20" };

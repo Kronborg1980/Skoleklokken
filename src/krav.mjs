@@ -18,6 +18,6 @@ export function kravBesked(k, sendt, now, time) {
     const fra = k.pr === "uge" ? uge : plus(plus(uge, 6), -27), antal = k.datoer.filter((d) => d >= fra && d <= dag).length, id = "to-" + uge;
     if (antal < k.n && !(sendt || []).includes(id)) return { id, title: `Du mangler ${faa(k.n - antal)} ${k.pr === "uge" ? "i denne uge" : "på 4 uger"}`, body: `Du har noteret ${antal} af ${k.n}. Skal vi finde et, der passer?`, tag: "krav", url: "./" };
   }
-  if (u === 6 && k.ulog > 0) { const id = "so-" + uge; if (!(sendt || []).includes(id)) return { id, title: "Husk jobloggen 📋", body: `${faa(k.ulog)} er ikke skrevet i jobloggen endnu.`, tag: "krav", url: "./#krav" }; }
+  if (u === 6 && k.ulog > 0) { const id = "so-" + uge; if (!(sendt || []).includes(id)) return { id, title: "Husk jobloggen", body: `${faa(k.ulog)} er ikke skrevet i jobloggen endnu.`, tag: "krav", url: "./#krav" }; }
   return null;
 }

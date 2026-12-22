@@ -60,7 +60,7 @@ test("Midtbyskolen: musik og naturfag søges, dansk er kun gerne", async () => {
   const m = await mock(JSON.stringify({ hoved: ["Musik", "Biologi", "Opfundet"], gerne: ["Dansk", "Engelsk", "Musik"] })), r = await laesFag(m.env, "t", "x", FAG);
   assert.deepEqual(r, { hoved: ["Musik", "Biologi"], gerne: ["Dansk", "Engelsk"] });
   const p = { fag: ["Tysk", "Dansk"] }, j = { id: "1", title: "L", zip: "9700", ...r }; assert.deepEqual(hoved(p, j), []); assert.deepEqual(mine(p, j), ["Dansk"]);
-  assert.equal(message([j], p)[0].title, "Nyt lærerjob, gerne dansk 🔔");
-  assert.equal(message([j, { ...j, id: "2", hoved: ["Tysk"], gerne: [] }], p)[0].title, "Nyt job med tysk 🔔", "tysk først");
+  assert.equal(message([j], p)[0].title, "Nyt lærerjob, gerne dansk");
+  assert.equal(message([j, { ...j, id: "2", hoved: ["Tysk"], gerne: [] }], p)[0].title, "Nyt job med tysk", "tysk først");
   assert.equal((await handleAi(m.env, { kode: "hemmelig", task: "match", job: { id: "jn1" } })).status, 409, "gætter ikke uden tekst"); m.close();
 });
