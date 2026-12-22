@@ -5,9 +5,10 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { stamp(k); try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Telefonen kunne ikke gemme det"); } };
 
 /* ---------- Tilstand. Uden login bor det kun på telefonen, med login følger det kontoen ---------- */
-const STD = { me: () => ({ navn: "", uddannelse: "Læreruddannet", erfaring: "", styrker: "", vigtigt: "", stil: "" }), prefs: () => ({ zips: ["9800"], fag: [] }), marks: () => ({}), ai: () => ({}), own: () => [], design: () => ({ tpl: "top", color: "#1d4f8c", cv: true }), foto: () => "", led: () => "regnbue", mail: () => ({ to: "", mode: "straks", on: false }) };
+const STD = { me: () => ({ navn: "", uddannelse: "Læreruddannet", erfaring: "", styrker: "", vigtigt: "", stil: "" }), prefs: () => ({ zips: ["9800"], fag: [] }), marks: () => ({}), ai: () => ({}), own: () => [], design: () => ({ tpl: "top", color: "#1d4f8c", cv: true }), foto: () => "", led: () => "nat", mail: () => ({ to: "", mode: "straks", on: false }) };
 let me, prefs, marks, ai, own, design, foto, mail;
-const SET = { me: (v) => (me = v), prefs: (v) => (prefs = v), marks: (v) => (marks = v), ai: (v) => (ai = v), own: (v) => (own = v), design: (v) => (design = v), foto: (v) => (foto = v), mail: (v) => (mail = v), led: (v) => (document.documentElement.dataset.led = v) };
+const LEDNAVN = { nat: "Nat", grafit: "Grafit", hav: "Hav", farver: "Farverig" };
+const SET = { me: (v) => (me = v), prefs: (v) => (prefs = v), marks: (v) => (marks = v), ai: (v) => (ai = v), own: (v) => (own = v), design: (v) => (design = v), foto: (v) => (foto = v), mail: (v) => (mail = v), led: (v) => (document.documentElement.dataset.led = LEDNAVN[v] ? v : "nat") };
 let stamps = load("t", {}), dirty = new Set(load("dirty", [])), konto = load("konto", null), kode = load("kode", ""), henter = false, flushT;
 function stamp(k) { // husk hvornår noget er ændret, så kontoen kan følge med
   if (!STD[k] || henter) return;
@@ -31,7 +32,7 @@ let chat = { hjaelp: [], samtale: [] }, mode = "hjaelp", samtaleJob = null;
 let data = { jobs: [], sources: {}, zips: { 9800: "Hjørring" }, ai: false }, loaded = false, view = "job", sub = null, cur = null, installEvt = null;
 const lastVisit = load("visit", null);
 
-const STATUS = { gemt: "Gemt", sogt: "Søgt", samtale: "Til samtale", fik: "Fik jobbet 🎉" };
+const STATUS = { gemt: "Gemt", sogt: "Søgt", samtale: "Til samtale", fik: "Fik jobbet" };
 const SKOLER = ["Hjørring Sydøstskole", "Hjørring Nordvestskole", "Hjørringskolen", "Hjørring Private Realskole", "Skolecenter Hirtshals", "Sindal Skolecenter", "Løkken-Vrå Skole", "Tårs Skole"];
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 const ios = /iPhone|iPad/.test(navigator.userAgent);
@@ -298,7 +299,7 @@ const SIDER = {
     ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Cirklen er i lige linje til byens midte.${data.adr ? " På hvert job står afstanden i bil. Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : " Køreturen er lidt længere."}</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
     <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
-  led: ["LED-farver", () => `<div class="card glass"><h2>LED-farver</h2><div class="grid">${[["regnbue", "Regnbue"], ["solnedgang", "Solnedgang"], ["hav", "Hav"], ["slik", "Slik"]].map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
+  led: ["Farver", () => `<div class="card glass"><h2>Farver</h2><div class="grid">${Object.entries(LEDNAVN).map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
   kilder: ["Her leder jeg", () => { const names = { kommune: "Hjørring Kommune", laererjob: "lærerjob.dk", jobnet: "Jobnet", deep: "Hele nettet" }; return `<div class="card glass"><h2>Her leder jeg</h2><ul class="kilder">${Object.entries(names).filter(([k]) => k !== "kommune" || data.sources.kommune).map(([k, n]) => { const s = data.sources[k]; return `<li class="${!s?.triedAt ? "nej" : s.failSince ? "fejl" : ""}"><span>${n}</span><span>${!s?.triedAt ? "ikke tjekket endnu" : s.failSince ? "kan ikke læses nu" : ago(s.okAt)}</span></li>`; }).join("")}</ul></div>`; }],
 };
 // [side, titel, klar?, hvad mangler, valgfri]
@@ -326,13 +327,12 @@ const MIGIK = {
   ansog: ["c4", SVG(`<rect x="3.5" y="6" width="17" height="13" rx="3"/><circle cx="12" cy="12.5" r="3.2"/><path d="M8.5 6l1.5-2h4l1.5 2"/>`)],
   besked: ["c2", SVG(`<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>`)],
   mail: ["c3", SVG(`<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4 7l8 6 8-6"/>`)],
-  led: ["c1", SVG(`<circle cx="6" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M2 12h2M8 12h2M14 12h2M20 12h2"/>`)],
+  led: ["c1", SVG(`<circle cx="9" cy="9.5" r="5"/><circle cx="15" cy="9.5" r="5"/><circle cx="12" cy="15" r="5"/>`)],
   kilder: ["c3", SVG(`<path d="M4.5 12a7.5 7.5 0 0 1 15 0M8 12a4 4 0 0 1 8 0"/><circle cx="12" cy="12" r="1.3"/><path d="M12 13.5V20"/>`)],
   konto: ["c5", SVG(`<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-4.2 4-6 7.5-6s6.3 1.8 7.5 6"/>`)],
   nogler: ["c2", SVG(`<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>`)],
 };
 const GRUPPER = [["Din jobsøgning", ["soeg", "fag", "byer", "krav"]], ["Dine ansøgninger", ["profil", "ansog"]], ["Beskeder", ["besked", "mail"]], ["Appen", ["konto", "led", "kilder", "nogler"]]];
-const LEDNAVN = { regnbue: "Regnbue", solnedgang: "Solnedgang", hav: "Hav", slik: "Slik" };
 // [vist tekst, mangler noget?]
 function vaerdi(k) {
   const k2 = krav(), fejl = Object.values(data.sources || {}).filter((s) => s?.failSince).length;
@@ -346,7 +346,7 @@ function vaerdi(k) {
     besked: () => sub ? ["Til"] : ["Fra", 1],
     mail: () => [mail.on ? "Til" : "Fra"],
     konto: () => konto ? [""] : [data.login ? "Log ind" : "", !!data.login],
-    led: () => [LEDNAVN[document.documentElement.dataset.led] || "Regnbue"],
+    led: () => [LEDNAVN[document.documentElement.dataset.led] || "Nat"],
     kilder: () => fejl ? [`${fejl} virker ikke`, 1] : ["Alt virker"],
     nogler: () => data.ai ? [""] : ["Mangler", 1],
   }[k] || (() => [""]))();
@@ -442,7 +442,7 @@ const VIEWS = {
 };
 const googleKnap = () => `<a class="btn google" href="/api/login">Fortsæt med Google</a>`;
 const unlock = `<label class="f">Kode<input id="kode" type="password" autocomplete="current-password" style="margin-top:6px"></label><button class="main" data-do="kode">Lås op</button>`;
-const lockCard = () => `<div class="card glass led"><h2>Væk Klokkens hjerne</h2>${!loaded || (data.kodeSat && !adgang()) ? `<p class="s">${data.login ? "Log ind" : "Skriv invitationskoden"}, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p>${data.login ? googleKnap() : unlock}` : `<p class="s">Sæt AI til, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><button class="main" data-do="opsaet">Sæt op nu</button>`}</div>`;
+const lockCard = () => `<div class="card glass led"><h2>Slå AI-hjælpen til</h2>${!loaded || (data.kodeSat && !adgang()) ? `<p class="s">${data.login ? "Log ind" : "Skriv invitationskoden"}, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p>${data.login ? googleKnap() : unlock}` : `<p class="s">Sæt AI til, så kan jeg vurdere job, skrive udkast og øve samtaler med dig.</p><button class="main" data-do="opsaet">Sæt op nu</button>`}</div>`;
 // Nøgler skrives her, sendes til serveren og vises aldrig igen
 function setupCard() {
   if (!loaded || (data.kodeSat && !adgang())) return "";
@@ -652,7 +652,7 @@ async function pushOn() {
   try {
     const p = await Notification.requestPermission();
     if (p !== "granted") { render(); return toast(p === "denied" ? "Telefonen blokerer stadig. Følg de tre trin." : "Tryk Tillad, når telefonen spørger"); }
-    await subscribe(); ringBell(); toast("Klokken er slået til 🔔");
+    await subscribe(); ringBell(); toast("Beskeder er slået til");
   } catch (e) { toast(e.message); }
   render();
 }
@@ -725,7 +725,7 @@ const DO = {
   match: () => { const j = jobById(cur); if (j) delete j.ulaeselig; return laesOgVurder(cur); }, draft: () => doDraft(), skole: () => addSkole($("#skole").value),
   ret: () => { const w = $("#wish").value.trim(); w ? doDraft(w) : toast("Skriv, hvad der skal ændres"); },
   install: async () => { installEvt.prompt(); const r = await installEvt.userChoice; if (r.outcome === "accepted") { installEvt = null; toast("Åbn Skoleklokken fra hjemmeskærmen, og tillad notifikationer der"); } render(); },
-  kode: async () => { const el = [...document.querySelectorAll("#kode")].at(-1), k = el.value.trim(); if (!k) return; kode = k; try { await ask("ping"); save("kode", kode); el.blur(); toast("Klokken er vågen ✨"); ringBell(); if (cur && $("#sheet").open) drawSheet(); render(); autopilot(); } catch (e) { kode = ""; toast(e.message); } },
+  kode: async () => { const el = [...document.querySelectorAll("#kode")].at(-1), k = el.value.trim(); if (!k) return; kode = k; try { await ask("ping"); save("kode", kode); el.blur(); toast("Du er klar"); ringBell(); if (cur && $("#sheet").open) drawSheet(); render(); autopilot(); } catch (e) { kode = ""; toast(e.message); } },
   kopi: async () => { try { await navigator.clipboard.writeText(ai[cur]?.draft || ""); toast("Kopieret"); } catch { $("#draft").select(); toast("Markeret. Tryk Kopiér i menuen."); } },
   del: () => navigator.share({ title: jobById(cur).title, text: ai[cur]?.draft || "" }).catch(() => {}),
   skjul: () => { const own1 = own.some((o) => o.id === cur); if (own1) { if (!confirm("Slet jobbet og ansøgningen?")) return; own = own.filter((o) => o.id !== cur); save("own", own); delete marks[cur]; delete ai[cur]; save("marks", marks); save("ai", ai); sync(); } else setMark(cur, { skjult: true, status: "" }); $("#sheet").close(); },
@@ -764,7 +764,7 @@ document.addEventListener("click", (e) => {
   if (d.kravn) return nytKrav({ n: Math.min(40, Math.max(1, (prefs.krav?.n || 2) + +d.kravn)) });
   if (d.kravpr) return nytKrav({ pr: d.kravpr });
   if (d.logv) { const [a, b] = d.logv.split(":"); setLog(cur, { [a]: b }); return drawSheet(); }
-  if (d.st !== undefined) { setMark(cur, { status: d.st, ...(SOGT.includes(d.st) && !marks[cur]?.log ? { log: nyLog(jobById(cur)) } : {}) }); if (d.st === "fik") { ringBell(); toast("TILLYKKE! 🎉"); } drawSheet(); return render(); }
+  if (d.st !== undefined) { setMark(cur, { status: d.st, ...(SOGT.includes(d.st) && !marks[cur]?.log ? { log: nyLog(jobById(cur)) } : {}) }); if (d.st === "fik") { ringBell(); toast("Tillykke med jobbet!"); } drawSheet(); return render(); }
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
 });
@@ -801,7 +801,7 @@ document.addEventListener("visibilitychange", async () => { if (document.hidden)
     navigator.serviceWorker.register("sw.js").then((r) => r.pushManager?.getSubscription()).then((s) => { sub = s || null; render(); }).catch(() => {});
   }
   // Giver hun lov i telefonens indstillinger, slår klokken sig selv til
-  navigator.permissions?.query({ name: "notifications" }).then((p) => { p.onchange = async () => { if (p.state === "granted" && !sub) { try { await subscribe(); ringBell(); toast("Klokken er slået til 🔔"); } catch (e) { toast(e.message); } } render(); }; }).catch(() => {});
+  navigator.permissions?.query({ name: "notifications" }).then((p) => { p.onchange = async () => { if (p.state === "granted" && !sub) { try { await subscribe(); ringBell(); toast("Beskeder er slået til"); } catch (e) { toast(e.message); } } render(); }; }).catch(() => {});
   await refresh(); save("visit", new Date().toISOString());
   const g = new URLSearchParams(location.hash.slice(1));
   if (g.get("id_token") || g.get("error")) { history.replaceState(null, "", "/"); if (g.get("id_token")) { loginToken = g.get("id_token"); await faerdigLogin(); } else toast("Login blev afbrudt"); return; }
