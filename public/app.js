@@ -5,10 +5,10 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { stamp(k); try { localStorage.setItem(k, JSON.stringify(v)); } catch { toast("Telefonen kunne ikke gemme det"); } };
 
 /* ---------- Tilstand. Uden login bor det kun på telefonen, med login følger det kontoen ---------- */
-const STD = { me: () => ({ navn: "", uddannelse: "Læreruddannet", erfaring: "", styrker: "", vigtigt: "", stil: "" }), prefs: () => ({ zips: ["9800"], fag: [] }), marks: () => ({}), ai: () => ({}), own: () => [], design: () => ({ tpl: "top", color: "#1d4f8c", cv: true }), foto: () => "", led: () => "nat", mail: () => ({ to: "", mode: "straks", on: false }) };
+const STD = { me: () => ({ navn: "", uddannelse: "Læreruddannet", erfaring: "", styrker: "", vigtigt: "", stil: "" }), prefs: () => ({ zips: ["9800"], fag: [] }), marks: () => ({}), ai: () => ({}), own: () => [], design: () => ({ tpl: "top", color: "#1d4f8c", cv: true }), foto: () => "", led: () => "aurora", mail: () => ({ to: "", mode: "straks", on: false }) };
 let me, prefs, marks, ai, own, design, foto, mail;
-const LEDNAVN = { nat: "Nat", grafit: "Grafit", hav: "Hav", farver: "Farverig" };
-const SET = { me: (v) => (me = v), prefs: (v) => (prefs = v), marks: (v) => (marks = v), ai: (v) => (ai = v), own: (v) => (own = v), design: (v) => (design = v), foto: (v) => (foto = v), mail: (v) => (mail = v), led: (v) => (document.documentElement.dataset.led = LEDNAVN[v] ? v : "nat") };
+const LEDNAVN = { aurora: "Aurora", rolig: "Rolig", hav: "Hav", grafit: "Grafit", farver: "Farverig" };
+const SET = { me: (v) => (me = v), prefs: (v) => (prefs = v), marks: (v) => (marks = v), ai: (v) => (ai = v), own: (v) => (own = v), design: (v) => (design = v), foto: (v) => (foto = v), mail: (v) => (mail = v), led: (v) => (document.documentElement.dataset.led = LEDNAVN[v] ? v : "aurora") };
 let stamps = load("t", {}), dirty = new Set(load("dirty", [])), konto = load("konto", null), kode = load("kode", ""), henter = false, flushT;
 function stamp(k) { // husk hvornår noget er ændret, så kontoen kan følge med
   if (!STD[k] || henter) return;
@@ -346,7 +346,7 @@ function vaerdi(k) {
     besked: () => sub ? ["Til"] : ["Fra", 1],
     mail: () => [mail.on ? "Til" : "Fra"],
     konto: () => konto ? [""] : [data.login ? "Log ind" : "", !!data.login],
-    led: () => [LEDNAVN[document.documentElement.dataset.led] || "Nat"],
+    led: () => [LEDNAVN[document.documentElement.dataset.led] || "Aurora"],
     kilder: () => fejl ? [`${fejl} virker ikke`, 1] : ["Alt virker"],
     nogler: () => data.ai ? [""] : ["Mangler", 1],
   }[k] || (() => [""]))();
@@ -389,7 +389,13 @@ setInterval(() => { if (deepBusy) { const t = $("#dybTid"); if (t) t.textContent
 setInterval(() => { if (!deepBusy) tegnDyb(); }, 30000);
 let filt = "alle";
 const FILTRE = () => [["alle", "Alle", () => true], ...(bred() ? [] : [["fag", "Dine fag", (j) => mine(j).length > 0]]), ["ny", "Nye", nyJob], ["snart", "Snart frist", (j) => j.deadline && left(j.deadline) >= 0 && left(j.deadline) <= 7]];
-const filtre = (jobs) => { const f = FILTRE(); if (!f.some((x) => x[0] === filt)) filt = "alle"; return jobs.length ? `<div class="seg" role="tablist">${f.map(([k, t, ok]) => { const n = jobs.filter(ok).length; return `<button role="tab" data-filt="${k}" aria-selected="${filt === k}" ${n || k === "alle" ? "" : "disabled"}>${t}<span>${n}</span></button>`; }).join("")}</div>` : ""; };
+const filtre = (jobs) => {
+  const f = FILTRE(); if (!f.some((x) => x[0] === filt)) filt = "alle";
+  if (!jobs.length) return "";
+  const vist = filtrer(jobs).length, navn = { ny: "nye", fag: "i dine fag", snart: "med snart frist" }[filt];
+  const tiles = f.filter((x) => x[0] !== "alle").map(([k, t, ok]) => { const n = jobs.filter(ok).length; return `<button class="tile t-${k}" data-filt="${filt === k ? "alle" : k}" aria-pressed="${filt === k}" ${n || filt === k ? "" : "disabled"}><b>${n}</b><span>${t}</span></button>`; }).join("");
+  return `<section class="overblik glass led"><div class="ob-top"><b class="ob-tal">${vist}</b><span class="ob-tx">${filt === "alle" ? "job til dig lige nu" : `job ${navn}`}<small>${filt === "alle" ? "Tryk på et felt for at filtrere" : `<u data-filt="alle">Vis alle ${jobs.length}</u>`}</small></span></div><div class="tiles">${tiles}</div></section>`;
+};
 const filtrer = (jobs) => { const f = FILTRE().find((x) => x[0] === filt); return f ? jobs.filter(f[2]) : jobs; };
 const nudge = (attr, titel, tekst, ik = IK.pil) => `<button class="nudge glass" ${attr}><span class="nik">${ik}</span><span><b>${titel}</b><small>${tekst}</small></span>${IK.pil}</button>`;
 const tynd = (attr, titel, tekst, ik) => nudge(attr, titel, tekst, ik).replace('class="nudge glass"', 'class="nudge glass slim"');
@@ -427,7 +433,7 @@ const VIEWS = {
     if (bred()) return opsCard + ringKort() + nudge(`data-side="soeg"`, soeg().length ? esc(soeg().join(", ")) : "Alle brancher", `${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km` : ""}`, MIGIK.soeg[1]) + filtre(jobs)
       + (sektioner(vis, flere) || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
       + (vis.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${vis.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return opsCard + ringKort() + filtre(jobs) + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+    return filtre(jobs) + opsCard + ringKort() + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
       + sek("Mere", "", "mere") + nearCard + dybKnap()
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
