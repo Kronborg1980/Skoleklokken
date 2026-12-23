@@ -374,18 +374,25 @@ let flere = 20, deepBusy = false, deepStart = 0;
 const kl = (t) => { const d = new Date(t), u = `${d.getHours()}.${String(d.getMinutes()).padStart(2, "0")}`; return d.toDateString() === new Date().toDateString() ? `i dag kl. ${u}` : `${d.getDate()}. ${d.toLocaleDateString("da", { month: "long" })} kl. ${u}`; };
 const dybInfo = () => (bred() ? data.dyb : data.sources?.deep) || {};
 const dybTid = () => { const n = Math.max(0, Math.round((Date.now() - deepStart) / 1000)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; };
+const RADAR = `<span class="radar2" aria-hidden="true"><i class="r1"></i><i class="r2"></i><i class="sweep"></i><i class="blip b1"></i><i class="blip b2"></i><i class="blip b3"></i><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/></svg></span>`;
+const TRIN = ["Google", "Egne sider", "Jobportaler", "Tjekker fund"];
 function dybKnap() {
   if (!aiOn()) return "";
-  if (deepBusy) return `<div class="dyb glass igang"><b><i class="snur"></i>Søger på hele nettet</b><span>Jeg leder og tjekker hvert fund. Det kan tage et par minutter. Hold appen åben imens.</span><div class="bane"><i></i></div><span class="ur">Gået: <em id="dybTid">${dybTid()}</em></span></div>`;
+  if (deepBusy) {
+    const sek = (Date.now() - deepStart) / 1000, nu = Math.min(3, Math.floor(sek / 35));
+    return `<div class="dyb glass led igang">${RADAR}<div class="dyb-tx"><b>Søger på hele nettet …</b><small>Hold appen åben · <em id="dybTid">${dybTid()}</em></small><div class="trin2">${TRIN.map((t, k) => `<span class="${k < nu ? "t-ok" : k === nu ? "t-nu" : ""}">${t}</span>`).join("")}</div></div></div>`;
+  }
   const d = dybInfo(), r = load("dybRes", null), min = r && r.mode === (bred() ? "bred" : "laerer") && (!d.okAt || Date.parse(r.at) >= Date.parse(d.okAt) - 5000) ? r : null;
   const t = d.okAt && (!min || min.fejl) ? d.okAt : min?.at, igen = d.okAt ? Date.parse(d.okAt) + 30 * 6e4 : 0, vent = igen > Date.now();
-  const res = min && !min.fejl ? (min.nye ? `${min.nye} ${min.nye === 1 ? "nyt job" : "nye job"}` : "Ingen nye job") : d.fund === undefined ? "" : d.fund ? `${d.fund} opslag fundet` : "Ingen opslag fundet";
-  return `<button class="dyb glass" data-do="deep" ${vent ? "disabled" : ""}><b>Dybdesøg nu</b><span>Jeg søger på Google, ${bred() ? "firmaernes" : "skolernes"} egne sider og jobportaler, og tjekker hvert fund.</span>
-    ${min?.fejl || d.failSince ? `<span class="res fejl">Sidste forsøg lykkedes ikke. ${esc(min?.fejl || "Prøv igen.")}</span>` : ""}${d.okAt || (min && !min.fejl) ? `<span class="res"><strong>✓ Sidst færdig ${kl(t)}</strong>${res ? `<br>${res}` : ""}${vent ? `<br>Du kan søge igen kl. ${kl(igen).split("kl. ")[1]}` : ""}</span>` : `<span class="res">Ikke kørt endnu</span>`}</button>`;
+  const res = min && !min.fejl ? (min.nye ? `${min.nye} ${min.nye === 1 ? "nyt job" : "nye job"}` : "ingen nye") : d.fund === undefined ? "" : d.fund ? `${d.fund} fundet` : "ingen nye";
+  const fejl = min?.fejl || d.failSince;
+  const linje = fejl ? `<small class="fejl">Sidste søgning gik galt. Prøv igen.</small>` : t ? `<small>Sidst ${kl(t).replace("i dag ", "")}${res ? ` · ${res}` : ""}</small>` : `<small>Finder job, der ikke står på Jobnet</small>`;
+  const knap = vent ? `<span class="dyb-knap vent">om ${Math.max(1, Math.ceil((igen - Date.now()) / 6e4))} min</span>` : `<span class="dyb-knap">Søg</span>`;
+  return `<button class="dyb glass" data-do="deep" ${vent ? "disabled" : ""}>${RADAR}<span class="dyb-tx"><b>AI-dybdesøgning</b>${linje}</span>${knap}</button>`;
 }
 // Opdaterer kun kortet, så man ikke mister det, man er i gang med
 const tegnDyb = () => { const el = $("#view .dyb"); if (el) el.outerHTML = dybKnap(); };
-setInterval(() => { if (deepBusy) { const t = $("#dybTid"); if (t) t.textContent = dybTid(); } }, 1000);
+setInterval(() => { if (deepBusy) { const t = $("#dybTid"); if (t) t.textContent = dybTid(); if (Math.round((Date.now() - deepStart) / 1000) % 35 === 0) tegnDyb(); } }, 1000);
 setInterval(() => { if (!deepBusy) tegnDyb(); }, 30000);
 let filt = "alle";
 const FILTRE = () => [["alle", "Alle", () => true], ...(bred() ? [] : [["fag", "Dine fag", (j) => mine(j).length > 0]]), ["ny", "Nye", nyJob], ["snart", "Snart frist", (j) => j.deadline && left(j.deadline) >= 0 && left(j.deadline) <= 7]];
@@ -430,11 +437,11 @@ const VIEWS = {
     const mgl = loaded ? punkter().filter((x) => !x[2] && !x[4] && x[0] !== "besked").length : 0;
     const opsCard = beskedLinje(mgl), vis = filtrer(jobs);
     if (!prefs.mode) return valgKort() + beskedLinje(0);
-    if (bred()) return opsCard + ringKort() + nudge(`data-side="soeg"`, soeg().length ? esc(soeg().join(", ")) : "Alle brancher", `${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km` : ""}`, MIGIK.soeg[1]) + filtre(jobs)
+    if (bred()) return opsCard + ringKort() + nudge(`data-side="soeg"`, soeg().length ? esc(soeg().join(", ")) : "Alle brancher", `${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km` : ""}`, MIGIK.soeg[1]) + filtre(jobs) + dybKnap()
       + (sektioner(vis, flere) || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
-      + (vis.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${vis.length - flere})</button>` : "") + dybKnap() + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return filtre(jobs) + opsCard + ringKort() + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
-      + sek("Mere", "", "mere") + nearCard + dybKnap()
+      + (vis.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${vis.length - flere})</button>` : "") + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
+    return filtre(jobs) + dybKnap() + opsCard + ringKort() + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+      + sek("Mere", "", "mere") + nearCard
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
   mine() {
