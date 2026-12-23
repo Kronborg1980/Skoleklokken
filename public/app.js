@@ -54,7 +54,11 @@ async function ask(task, extra = {}) {
 }
 const slim = (j) => ({ id: j.id, title: j.title, employer: j.employer, town: j.town, deadline: j.deadline, text: j.text, uop: j.uop });
 const jobById = (id) => data.jobs.find((j) => j.id === id) || own.find((j) => j.id === id) || marks[id]?.job;
-const wants = (j) => bred() ? !!j.bred : prefs.zips.includes(j.zip || "9800"); // alle fag er med
+const iMin = () => prefs.enhed === "min" && prefs.km && hjemPos();
+const KMPRMIN = 0.85; // luftlinje-km pr. minut i bil, groft
+// Kender vi køretiden, skal den holde; ellers går luftlinjen
+const minOk = (j) => { if (!iMin()) return true; const v = vejMemo()[vejNoegle(j)]; return !v || v[1] <= prefs.min; };
+const wants = (j) => (bred() ? !!j.bred : prefs.zips.includes(j.zip || "9800")) && minOk(j); // alle fag er med
 const jobFag = (j) => j.fag || [...(j.mine || []), ...(j.other || [])];
 const mine = (j) => prefs.fag.filter((f) => jobFag(j).includes(f)); // dine fag, det vigtigste først
 const staerk = (j) => mine(j).filter((f) => !j.hoved || j.hoved.includes(f)); // fag, skolen faktisk søger
@@ -78,6 +82,21 @@ function radar() { // 1 enhed = 1 km
   const h = xy(hjemPos());
   return `<svg class="radar" viewBox="0 0 80 82" role="img" aria-label="Kort over byerne inden for ${prefs.km} km"><circle id="rCirkel" class="zone" cx="${h[0]}" cy="${h[1]}" r="${prefs.km}"/>${Object.keys(data.zips).filter((z) => POS[z]).map((z) => { const p = xy(POS[z]), v = +p[0] > 55 && z !== "9330" || ["9800", "9440", "9480"].includes(z); return `<g data-prik="${z}" class="${prefs.zips.includes(z) ? "med" : ""}"><circle cx="${p[0]}" cy="${p[1]}" r="1.1"/>${VISNAVN.includes(z) ? `<text x="${+p[0] + (v ? -2.6 : 2.6)}" y="${+p[1] + 1}" text-anchor="${v ? "end" : "start"}">${esc(data.zips[z])}</text>` : ""}</g>`; }).join("")}<circle class="hjem" cx="${h[0]}" cy="${h[1]}" r="1.9"/></svg>`;
 }
+const afstandTal = () => prefs.enhed === "min" ? prefs.min || 30 : prefs.km || 20;
+const HURTIG = { km: [10, 20, 30, 40, 60], min: [15, 20, 30, 45, 60] };
+function afstandKort() {
+  const e = prefs.enhed === "min" ? "min" : "km", paa = !!prefs.km, t = afstandTal();
+  return `<div class="card glass led afst"><h2>Hvor langt vil du køre?</h2>
+    <div class="sprog" style="margin:12px 0 0"><button data-enhed="km" aria-pressed="${e === "km"}">Kilometer</button><button data-enhed="min" aria-pressed="${e === "min"}">Minutter i bil</button></div>
+    <div class="afst-tal"><span>Højst</span><input id="kmTal" type="number" inputmode="numeric" min="${e === "min" ? 5 : 3}" max="${e === "min" ? 120 : 100}" value="${paa ? t : ""}" placeholder="${t}" aria-label="Højst ${e === "min" ? "minutter" : "km"}"><span>${e === "min" ? "min" : "km"}</span></div>
+    <div class="forslag hurtig">${HURTIG[e].map((n) => `<button data-hurtig="${n}" aria-pressed="${paa && n === t}">${n} ${e}</button>`).join("")}</div>
+    ${paa ? `<p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<p class="s">${e === "min" ? `Job, hvor jeg kender køretiden, skal holde sig under ${t} min. Resten vurderes ud fra afstanden.` : "Cirklen er i lige linje til byens midte."}${data.adr ? " Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : ""}</p>` : `<p class="s" style="margin-top:10px">Skriv et tal eller tryk på et forslag. Så vælger jeg byerne for dig.</p>`}</div>`;
+}
+const saetAfstand = (n, enhed = prefs.enhed === "min" ? "min" : "km") => {
+  n = Math.round(+n); if (!n || n < 1) return;
+  prefs.enhed = enhed; if (enhed === "min") { prefs.min = Math.min(120, n); prefs.km = Math.max(3, Math.round(prefs.min * KMPRMIN)); } else prefs.km = Math.min(100, n);
+  prefs.zips = inden(prefs.km); nytOmraade(); hentVeje();
+};
 const radiusTekst = () => `${prefs.zips.length} ${prefs.zips.length === 1 ? "by" : "byer"} er med`;
 const nytOmraade = () => { prefs.byOk = true; if (bred()) return nySoegning(); save("prefs", prefs); sync(); render(); };
 const saetHjem = (h, navn = "") => { prefs.hjem = h; prefs.hjemAdr = navn; fund = null; prefs.km ||= 20; prefs.zips = inden(prefs.km); nytOmraade(); hentVeje(); };
@@ -323,7 +342,7 @@ const SIDER = {
   krav: ["Mit krav", () => kravSide()],
   moder: ["Møder og påmindelser", () => moderSide()],
   byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2>${data.adr && adgang() ? `<div class="skriv" style="margin-top:12px"><input id="adrInp" autocomplete="street-address" placeholder="Vej 12, 9800 Hjørring" aria-label="Din adresse" value="${esc(prefs.hjemAdr || "")}"><button data-do="findAdr" style="width:72px">Find</button></div>${fund ? (fund.length ? `<div class="forslag" style="margin-top:10px">${fund.map((f, i) => `<button data-adr="${i}">${esc(f.navn)}</button>`).join("")}</div>` : `<p class="s">Jeg fandt ikke adressen. Tjek stavningen, og skriv postnummer med.</p>`) : ""}<p class="s" style="margin-top:12px">Eller vælg bare din by:</p>` : konto?.admin ? `<button class="ops" style="width:100%;margin-top:12px;text-align:left" data-side="nogler"><span><b>Brug din rigtige adresse</b><small>Kræver en gratis nøgle. Tryk her.</small></span></button>` : ""}<select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>${esc(prefs.hjemAdr || "Min placering")}</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
-    ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Cirklen er i lige linje til byens midte.${data.adr ? " På hvert job står afstanden i bil. Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : " Køreturen er lidt længere."}</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
+    ${hjemPos() ? afstandKort() : ""}
     <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
   mail: ["Job på mail", () => mailCard()],
   led: ["Farver", () => `<div class="card glass"><h2>Farver</h2><div class="grid">${Object.entries(LEDNAVN).map(([k, t]) => `<button class="valg led-valg" data-ledv="${k}" data-led="${k}" aria-pressed="${document.documentElement.dataset.led === k}"><i></i>${t}</button>`).join("")}</div></div>`],
@@ -367,7 +386,7 @@ function vaerdi(k) {
   return ({
     soeg: () => !prefs.mode ? ["Vælg", 1] : [bred() ? (soeg().length ? fl(soeg(), 1) : "Alle slags job") : "Lærerjob"],
     fag: () => prefs.fag.length ? [fl(prefs.fag, 1)] : ["Vælg", 1],
-    byer: () => hjemPos() ? [`${(hjemNavn() || "").split(",")[0]}${prefs.km ? ` · ${prefs.km} km` : ""}`] : ["Vælg", 1],
+    byer: () => hjemPos() ? [`${(hjemNavn() || "").split(",")[0]}${prefs.km ? ` · ${iMin() ? prefs.min + " min" : prefs.km + " km"}` : ""}`] : ["Vælg", 1],
     moder: () => { const m = kommende()[0]; return [m ? modeLinje(m) : (hj().cv ? "Ingen møder" : "CV ikke tjekket"), !m && !hj().cv]; },
     krav: () => [k2 ? `${k2.n} ${k2.pr === "4uger" ? "på 4 uger" : "om ugen"}` : "Fra"],
     profil: () => me.navn?.trim() && me.erfaring?.trim() ? ["Udfyldt"] : ["Mangler", 1],
@@ -817,6 +836,8 @@ document.addEventListener("click", (e) => {
   if (d.ordvaek) { prefs.ord = prefs.ord.filter((x) => x !== d.ordvaek); return nySoegning(); }
   if (d.mm) { mail.mode = d.mm; save("mail", mail); if (mail.on) { sync(); toast("Gemt"); } return render(); }
   if (d.tpl || d.color) { Object.assign(design, d.tpl ? { tpl: d.tpl } : { color: d.color }); save("design", design); return drawDesign(); }
+  if (d.enhed) { const t = d.enhed === "min" ? prefs.min || (prefs.km ? Math.round(prefs.km / KMPRMIN) : 30) : prefs.km || 20; if (prefs.km) saetAfstand(t, d.enhed); else { prefs.enhed = d.enhed; save("prefs", prefs); render(); } return; }
+  if (d.hurtig) return saetAfstand(d.hurtig);
   if (d.near) { prefs.zips = [...new Set([...prefs.zips, ...d.near.split(",")])]; prefs.km = null; prefs.byOk = true; save("prefs", prefs); sync(); render(); return autopilot(); }
   if (d.ledv) { document.documentElement.dataset.led = d.ledv; save("led", d.ledv); return render(); }
   if (d.adr) { const f = fund?.[+d.adr]; if (!f) return; if (langt(f.pos, POS[9800]) > 70) return toast("Adressen er uden for Vendsyssel"); saetHjem(f.pos, f.navn); return toast("Adressen er gemt"); }
@@ -828,6 +849,7 @@ document.addEventListener("click", (e) => {
   if (d.tone) { setAi(cur, { tone: d.tone }); return drawSheet(); }
   if (d.way) { setMark(cur, { skriv: d.way, status: marks[cur]?.status || "gemt" }); drawSheet(); if (d.way === "selv" && !ai[cur]?.coach) doCoach(); return render(); }
 });
+document.addEventListener("change", (e) => { if (e.target.id === "kmTal") saetAfstand(e.target.value); });
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "km") { // tegner live, mens man trækker

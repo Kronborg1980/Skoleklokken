@@ -417,3 +417,7 @@ h1{background:linear-gradient(90deg,#fff 30%,#cfd3ff 70%,#9ee9f5);-webkit-backgr
 .sprog button[aria-pressed=true]{background:linear-gradient(110deg,var(--c1),var(--c4));border-color:transparent;color:#fff}
 .uge .tile{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start}
 .modeny{grid-template-columns:minmax(0,1fr)}.modeny>*,.modeny .row>*{min-width:0;box-sizing:border-box}.modeny .row>*{flex:1}.modeny .main{margin-top:2px}
+.afst-tal{display:flex;align-items:center;gap:12px;margin-top:14px;font-size:18px;font-weight:600;color:var(--soft)}
+.afst-tal input{width:110px;flex:none;text-align:center;font-size:30px;font-weight:720;padding:8px;color:#fff;letter-spacing:-.02em}
+.hurtig{margin-top:12px}.hurtig button[aria-pressed=true]{background:linear-gradient(110deg,var(--c1),var(--c4));border-color:transparent;color:#fff}
+.afst .radar{margin-top:10px}
