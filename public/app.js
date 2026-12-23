@@ -28,7 +28,7 @@ const bred = () => prefs.mode === "bred"; // alle slags job i stedet for kun læ
 const soeg = () => [...(prefs.br || []), ...(prefs.ord || [])];
 const adgang = () => !!(konto || kode);
 const AI_FELTER = ["navn", "uddannelse", "erfaring", "styrker", "vigtigt", "stil"]; // telefon, mail, adresse og foto sendes aldrig til AI'en
-let chat = { hjaelp: [], samtale: [] }, mode = "hjaelp", samtaleJob = null;
+let chat = { hjaelp: [], samtale: [] }, mode = "hjaelp", samtaleJob = null, sprog = load("sprog", "dansk");
 let data = { jobs: [], sources: {}, zips: { 9800: "Hjørring" }, ai: false }, loaded = false, view = "job", sub = null, cur = null, installEvt = null;
 const lastVisit = load("visit", null);
 
@@ -140,11 +140,37 @@ function logBoks() {
 }
 const setLog = (id, x) => setMark(id, { log: { ...(marks[id]?.log || nyLog(jobById(id))), ...x } });
 const tilServer = () => { const k = krav(); if (!k) return undefined; const l = logs(); return { paa: true, n: k.n, pr: k.pr, datoer: l.filter((x) => x.dato >= dagPlus(dagIso(), -35)).map((x) => x.dato), ulog: l.filter((x) => !x.i).length }; };
+const hj = () => prefs.hj || {};
+const nytHj = (x) => { prefs.hj = { ...hj(), ...x }; save("prefs", prefs); sync(); render(); };
+const sogtDato = (id) => marks[id]?.log?.dato || marks[id]?.sogt || "";
+const folgListe = () => Object.entries(marks).filter(([id, m]) => m.status === "sogt" && !m.fulgt && !m.skjult && sogtDato(id)).map(([id, m]) => ({ id, titel: (jobById(id) || m.job || {}).title || "", dato: sogtDato(id) }));
+const tilServerHj = () => ({ moder: (hj().moder || []).filter((m) => m.dato >= dagPlus(dagIso(), -1)), cv: hj().cv || "", rap: hj().rap !== false, op: hj().op !== false, folg: folgListe(), frister: follow().map((id) => jobById(id)?.deadline).filter(Boolean) });
+const HVEMTXT = { akasse: "A-kassen", jobcenter: "Jobcentret", samtale: "Jobsamtale", andet: "Andet møde" };
+const kommende = () => (hj().moder || []).filter((m) => m.dato >= dagIso()).sort((a, b) => (a.dato + a.tid).localeCompare(b.dato + b.tid));
+const modeDag = (m) => { const d = Math.round((Date.parse(m.dato) - Date.parse(dagIso())) / 864e5); return d === 0 ? "I dag" : d === 1 ? "I morgen" : new Date(m.dato + "T12:00").toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "short" }); };
+const modeLinje = (m) => `${modeDag(m)}${m.tid ? " kl. " + m.tid.replace(":", ".") : ""}`;
+function moderSide() {
+  const k = kommende(), cvDage = hj().cv ? Math.round((Date.parse(dagIso()) - Date.parse(hj().cv)) / 864e5) : null;
+  return `<div class="card glass led"><h2>Møder</h2><p class="s">Du får en påmindelse aftenen før og om morgenen.</p>
+    ${k.length ? `<div class="moder">${k.map((m) => `<div class="mode"><span class="mdato"><b>${new Date(m.dato + "T12:00").getDate()}</b>${new Date(m.dato + "T12:00").toLocaleDateString("da-DK", { month: "short" })}</span><span><b>${HVEMTXT[m.hvem]}</b><small>${esc(modeLinje(m))}${m.note ? " · " + esc(m.note) : ""}</small></span><button class="plain" data-modevaek="${esc(m.dato + m.tid + m.hvem)}" aria-label="Slet">✕</button></div>`).join("")}</div>` : ""}
+    <div class="modeny"><select id="mHvem">${Object.entries(HVEMTXT).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><div class="row"><input id="mDato" type="date" min="${dagIso()}" value="${dagPlus(dagIso(), 1)}"><input id="mTid" type="time" value="10:00"></div><input id="mNote" placeholder="Note, fx adresse eller hvem du skal tale med" maxlength="80"><button class="main" data-do="modeTil">Tilføj møde</button></div></div>
+  <div class="card glass"><h2>CV på Jobnet</h2><p class="s">Dit CV på Jobnet skal være opdateret. ${cvDage === null ? "Du har ikke markeret det endnu." : cvDage === 0 ? "Du har tjekket det i dag." : `Sidst tjekket for ${cvDage} ${cvDage === 1 ? "dag" : "dage"} siden.`} Er det over en måned siden, minder jeg dig om det.</p>
+    <div class="row" style="margin-top:14px"><a class="btn" href="https://job.jobnet.dk/CV" target="_blank" rel="noopener">Åbn Jobnet</a><button class="valg" data-do="cvOk" aria-pressed="${cvDage === 0}">Jeg har tjekket det</button></div></div>
+  <div class="card glass"><h2>Påmindelser</h2><label class="sw"><span>Følg op en uge efter, du har søgt</span><input type="checkbox" id="hjOp" ${hj().op !== false ? "checked" : ""}></label><label class="sw"><span>Ugerapport søndag aften</span><input type="checkbox" id="hjRap" ${hj().rap !== false ? "checked" : ""}></label>${sub ? "" : `<p class="s" style="margin-top:10px">Slå notifikationer til for at få påmindelserne.</p>`}</div>`;
+}
+function ugeKort() {
+  const u = ugeStart(), sogt = Object.keys(marks).filter((id) => SOGT.includes(marks[id]?.status) && sogtDato(id) >= u).length, k = krav();
+  const sam = Object.values(marks).filter((m) => m.status === "samtale").length, frist = follow().filter((id) => { const d = jobById(id)?.deadline; return d && left(d) >= 0 && left(d) <= 7; }).length;
+  const op = folgListe().filter((f) => f.dato <= dagPlus(dagIso(), -7)), mk = kommende()[0];
+  return `<section class="uge glass led"><h2>Din uge</h2><div class="tiles"><div class="tile"><b>${sogt}${k?.pr === "uge" ? `<small>/${k.n}</small>` : ""}</b><span>Søgt</span></div><div class="tile"><b>${sam}</b><span>Samtaler</span></div><div class="tile"><b>${frist}</b><span>Frist i 7 dage</span></div></div>
+    ${mk ? `<button class="uge-linje" data-side="moder"><i>${MIGIK.moder[1]}</i><span><b>${HVEMTXT[mk.hvem]}</b><small>${esc(modeLinje(mk))}</small></span></button>` : `<button class="uge-linje" data-side="moder"><i>${MIGIK.moder[1]}</i><span><b>Tilføj møde</b><small>Med a-kasse, jobcenter eller jobsamtale</small></span></button>`}
+    ${op.map((f) => `<div class="uge-linje folg"><i>${IK.ur}</i><span><b>Følg op: ${esc(f.titel)}</b><small>Søgt for ${Math.round((Date.parse(dagIso()) - Date.parse(f.dato)) / 864e5)} dage siden. Ring eller skriv til dem.</small></span><button class="main lille" data-fulgt="${esc(f.id)}">Gjort</button></div>`).join("")}</section>`;
+}
 const nytKrav = (x) => { prefs.krav = { n: 2, pr: "uge", ...prefs.krav, ...x }; save("prefs", prefs); sync(); render(); };
 const gemFil = (b, navn) => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = navn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 
 /* ---------- Visninger ---------- */
-function setMark(id, patch) { marks[id] = { status: "", ...marks[id], job: slimKeep(jobById(id)), ...patch }; save("marks", marks); sync(); }
+function setMark(id, patch) { if (SOGT.includes(patch.status) && !marks[id]?.sogt) patch = { sogt: dagIso(), ...patch }; marks[id] = { status: "", ...marks[id], job: slimKeep(jobById(id)), ...patch }; save("marks", marks); sync(); }
 const slimKeep = (j) => j && { ...j, text: undefined };
 // Kort tekst om fag: "musik, fysik/kemi og 3 andre"
 const og = (a) => a.join(", ").replace(/, ([^,]*)$/, " og $1");
@@ -295,6 +321,7 @@ const SIDER = {
       ${felt("navn", "Navn", "Som det skal stå i ansøgningen")}${felt("uddannelse", "Uddannelse", bred() ? "Kurser og beviser tæller også. Har du ingen, så lad det stå tomt" : "Linjefag og kurser", 1)}${felt("erfaring", "Erfaring", bred() ? "Hvor har du arbejdet, og hvad lavede du? Frivilligt arbejde og pasning tæller med" : "Skoler, klassetrin og opgaver", 1)}${felt("styrker", "Det er jeg god til", "Gerne med en lille historie", 1)}${felt("vigtigt", "Det er vigtigt for mig", bred() ? "Fx timer, dag eller aften, afstand" : "Fx timer, klassetrin, afstand", 1)}${felt("stil", "Sådan skriver jeg", "Indsæt en gammel ansøgning, så rammer Klokken din tone", 1)}</div>`],
   ansog: ["Billede og kontakt", () => `<div class="card glass"><h2>Til dine ansøgninger</h2><p class="s">Bruges kun i PDF'en og sendes aldrig til AI'en.</p><div class="foto">${foto ? `<img src="${esc(foto)}" alt="Dit billede">` : `<i></i>`}<label class="file">${foto ? "Skift billede" : "Vælg billede"}<input id="foto" type="file" accept="image/*" hidden></label>${foto ? `<button class="plain" data-do="fotoVaek">Fjern</button>` : ""}</div>${felt("telefon", "Telefon", "")}${felt("email", "Mail", "")}${felt("adresse", "Adresse", "")}</div>`],
   krav: ["Mit krav", () => kravSide()],
+  moder: ["Møder og påmindelser", () => moderSide()],
   byer: ["Bopæl og afstand", () => `<div class="card glass"><h2>Hvor bor du?</h2>${data.adr && adgang() ? `<div class="skriv" style="margin-top:12px"><input id="adrInp" autocomplete="street-address" placeholder="Vej 12, 9800 Hjørring" aria-label="Din adresse" value="${esc(prefs.hjemAdr || "")}"><button data-do="findAdr" style="width:72px">Find</button></div>${fund ? (fund.length ? `<div class="forslag" style="margin-top:10px">${fund.map((f, i) => `<button data-adr="${i}">${esc(f.navn)}</button>`).join("")}</div>` : `<p class="s">Jeg fandt ikke adressen. Tjek stavningen, og skriv postnummer med.</p>`) : ""}<p class="s" style="margin-top:12px">Eller vælg bare din by:</p>` : konto?.admin ? `<button class="ops" style="width:100%;margin-top:12px;text-align:left" data-side="nogler"><span><b>Brug din rigtige adresse</b><small>Kræver en gratis nøgle. Tryk her.</small></span></button>` : ""}<select id="hjem" style="margin-top:12px" aria-label="Din by"><option value="" ${prefs.hjem ? "" : "selected"} disabled>Vælg din by</option>${Array.isArray(prefs.hjem) ? `<option value="gps" selected>${esc(prefs.hjemAdr || "Min placering")}</option>` : ""}${Object.entries(data.zips).sort((a, b) => a[1].localeCompare(b[1], "da")).map(([z, t]) => `<option value="${z}" ${prefs.hjem === z ? "selected" : ""}>${z} ${esc(t)}</option>`).join("")}</select><button style="width:100%;margin-top:10px" data-do="findMig">Brug min placering</button></div>
     ${hjemPos() && prefs.km ? `<div class="card glass led"><h2>Højst <output id="kmUd">${prefs.km}</output> km væk</h2><p class="s" id="kmAntal">${radiusTekst()}</p>${radar()}<input type="range" id="km" min="5" max="60" step="5" value="${prefs.km}" aria-label="Afstand i km"><p class="s">Cirklen er i lige linje til byens midte.${data.adr ? " På hvert job står afstanden i bil. Adresser og ruter: openrouteservice.org by HeiGIT, © OpenStreetMap." : " Køreturen er lidt længere."}</p></div>` : hjemPos() ? `<button class="main" style="margin-bottom:14px" data-do="brugKm">Brug afstand i stedet for byer</button>` : ""}
     <div class="card glass"><h2>${hjemPos() && prefs.km ? "Byer, der er med" : "Vælg byer"}</h2><p class="s">${hjemPos() && prefs.km ? "Tryk på en by, hvis du hellere selv vil vælge." : "Vælg alle de byer, du gerne vil køre til."}</p><div class="grid">${Object.entries(data.zips).sort((a, b) => (b[0] === "9800") - (a[0] === "9800") || a[1].localeCompare(b[1], "da")).map(([z, t]) => `<button class="valg" data-zip="${z}" aria-pressed="${prefs.zips.includes(z)}">${esc(t)}</button>`).join("")}</div></div>`],
@@ -322,6 +349,7 @@ const MIGIK = {
   soeg: ["c4", SVG(`<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>`)],
   fag: ["c5", SVG(`<path d="M4 6.5C6.5 5 9.5 5 12 6.5c2.5-1.5 5.5-1.5 8 0V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0zM12 6.5V19"/>`)],
   byer: ["c3", SVG(`<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/>`)],
+  moder: ["c4", SVG(`<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M9 14h2"/>`)],
   krav: ["c2", SVG(`<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/>`)],
   profil: ["c1", SVG(`<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>`)],
   ansog: ["c4", SVG(`<rect x="3.5" y="6" width="17" height="13" rx="3"/><circle cx="12" cy="12.5" r="3.2"/><path d="M8.5 6l1.5-2h4l1.5 2"/>`)],
@@ -332,7 +360,7 @@ const MIGIK = {
   konto: ["c5", SVG(`<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-4.2 4-6 7.5-6s6.3 1.8 7.5 6"/>`)],
   nogler: ["c2", SVG(`<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>`)],
 };
-const GRUPPER = [["Din jobsøgning", ["soeg", "fag", "byer", "krav"]], ["Dine ansøgninger", ["profil", "ansog"]], ["Beskeder", ["besked", "mail"]], ["Appen", ["konto", "led", "kilder", "nogler"]]];
+const GRUPPER = [["Din jobsøgning", ["soeg", "fag", "byer", "krav", "moder"]], ["Dine ansøgninger", ["profil", "ansog"]], ["Beskeder", ["besked", "mail"]], ["Appen", ["konto", "led", "kilder", "nogler"]]];
 // [vist tekst, mangler noget?]
 function vaerdi(k) {
   const k2 = krav(), fejl = Object.values(data.sources || {}).filter((s) => s?.failSince).length;
@@ -340,6 +368,7 @@ function vaerdi(k) {
     soeg: () => !prefs.mode ? ["Vælg", 1] : [bred() ? (soeg().length ? fl(soeg(), 1) : "Alle slags job") : "Lærerjob"],
     fag: () => prefs.fag.length ? [fl(prefs.fag, 1)] : ["Vælg", 1],
     byer: () => hjemPos() ? [`${(hjemNavn() || "").split(",")[0]}${prefs.km ? ` · ${prefs.km} km` : ""}`] : ["Vælg", 1],
+    moder: () => { const m = kommende()[0]; return [m ? modeLinje(m) : (hj().cv ? "Ingen møder" : "CV ikke tjekket"), !m && !hj().cv]; },
     krav: () => [k2 ? `${k2.n} ${k2.pr === "4uger" ? "på 4 uger" : "om ugen"}` : "Fra"],
     profil: () => me.navn?.trim() && me.erfaring?.trim() ? ["Udfyldt"] : ["Mangler", 1],
     ansog: () => me.telefon?.trim() && me.email?.trim() ? [foto ? "Klar" : "Uden billede"] : ["Mangler", 1],
@@ -423,6 +452,7 @@ function beskedLinje(mgl) {
   if (!sub) return tynd(`data-side="besked"`, ios && !kan ? "Læg appen på hjemmeskærmen" : "Notifikationer er slået fra", ios && !kan ? "Så kan klokken ringe til dig" : "Tryk for at slå dem til igen", klokke);
   return "";
 }
+const modeBanner = () => { const m = kommende()[0]; if (!m || m.dato > dagPlus(dagIso(), 1)) return ""; return tynd(`data-side="moder"`, `${modeLinje(m)}: ${HVEMTXT[m.hvem]}`, m.hvem === "samtale" ? "Øv samtalen under Klokken først" : esc(m.note || "Hav joblog og CV klar"), MIGIK.moder[1]); };
 const valgKort = () => `<div class="card glass led"><h2>Hvad leder du efter?</h2><div class="veje"><button data-type="laerer"><b>Lærerjob</b><span>Vælg dine fag, så viser jeg de rigtige skoler først.</span></button><button data-type="bred"><b>Alle slags job</b><span>Butik, rengøring, lager, omsorg og meget mere. Også uden uddannelse.</span></button></div></div>`;
 const VIEWS = {
   job() {
@@ -440,27 +470,27 @@ const VIEWS = {
     if (bred()) return opsCard + ringKort() + nudge(`data-side="soeg"`, soeg().length ? esc(soeg().join(", ")) : "Alle brancher", `${prefs.ufag === false ? "Også job med krav om uddannelse" : "Uden krav om uddannelse"}${prefs.km && hjemPos() ? ` · højst ${prefs.km} km` : ""}`, MIGIK.soeg[1]) + filtre(jobs) + dybKnap()
       + (sektioner(vis, flere) || (loaded ? `<div class="card glass"><h2>${data.ialt ? "Ingen job passer lige nu" : "Jeg henter alle job i området"}</h2><p class="s">${data.ialt ? "Prøv flere brancher eller flere byer. Jeg holder øje imens." : "Første gang kan det tage et par timer, før listen er fyldt."}</p><button class="main" data-side="soeg">Ændr søgningen</button></div>` : ""))
       + (vis.length > flere ? `<button style="width:100%;margin-bottom:14px" data-do="visFlere">Vis flere (${vis.length - flere})</button>` : "") + `<div class="row"><button data-do="uop">Skriv uopfordret</button><button data-do="egen">Indsæt job</button></div>`;
-    return filtre(jobs) + dybKnap() + opsCard + ringKort() + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
+    return modeBanner() + filtre(jobs) + dybKnap() + opsCard + ringKort() + (sektioner(vis) || (loaded ? `<div class="card glass"><h2>Ingen opslag lige nu</h2><p class="s">Jeg holder øje med ${prefs.km && hjemPos() ? `alt inden for ${prefs.km} km` : esc(places)}. Skal vi bruge tiden på at skrive til en skole, du gerne vil arbejde på?</p><button class="main" data-do="uop">Skriv uopfordret</button></div>` : ""))
       + sek("Mere", "", "mere") + nearCard
       + `<div class="row">${jobs.length ? `<button data-do="uop">Skriv uopfordret</button>` : ""}<button data-do="egen">Indsæt job</button></div>`;
   },
   mine() {
     const all = [...new Set([...own.map((j) => j.id), ...Object.keys(marks)])].filter((id) => (marks[id]?.status || own.some((o) => o.id === id)) && !marks[id]?.skjult && jobById(id));
     const g = [["samtale", "Til samtale"], ["fik", "Fik jobbet"], ["gemt", "I gang"], ["sogt", "Søgt"]].map(([s, t]) => { const x = all.filter((id) => (marks[id]?.status || "gemt") === s); return x.length ? `<h3>${t}</h3>${x.map((id) => card(jobById(id))).join("")}` : ""; }).join("");
-    return (g && ringKort() + g) || ringKort() + `<div class="card glass"><h2>Her samler vi dine ansøgninger</h2><p class="s">Gem et job, så husker jeg dig på fristen.</p><button class="main" data-go="job">Se job</button></div>`;
+    return ugeKort() + ((g && ringKort() + g) || ringKort() + `<div class="card glass"><h2>Her samler vi dine ansøgninger</h2><p class="s">Gem et job, så husker jeg dig på fristen.</p><button class="main" data-go="job">Se job</button></div>`);
   },
   chat() {
     if (!aiOn()) return lockCard();
     const c = chat[mode];
-    const sug = mode === "samtale" ? ["Start samtalen"] : [bred() ? "Hvordan skriver jeg en ansøgning uden uddannelse?" : "Hvad gør en lærer-ansøgning god?", "Hvilket job skal jeg søge først?", "Hvad skal jeg spørge om til samtalen?"];
-    return `<div class="row"><button class="valg" data-mode="hjaelp" aria-pressed="${mode === "hjaelp"}">Spørg om alt</button><button class="valg" data-mode="samtale" aria-pressed="${mode === "samtale"}">Øv jobsamtale</button></div>
+    const sug = mode === "samtale" ? [sprog === "tysk" ? "Beginnen wir" : sprog === "engelsk" ? "Let's start" : "Start samtalen"] : [bred() ? "Hvordan skriver jeg en ansøgning uden uddannelse?" : "Hvad gør en lærer-ansøgning god?", "Hvilket job skal jeg søge først?", "Hvad skal jeg spørge om til samtalen?"];
+    return `<div class="row"><button class="valg" data-mode="hjaelp" aria-pressed="${mode === "hjaelp"}">Spørg om alt</button><button class="valg" data-mode="samtale" aria-pressed="${mode === "samtale"}">Øv jobsamtale</button></div>${mode === "samtale" ? `<div class="sprog">${[["dansk", "Dansk"], ["tysk", "Tysk"], ["engelsk", "Engelsk"]].map(([k, t]) => `<button data-sprog="${k}" aria-pressed="${sprog === k}">${t}</button>`).join("")}</div>` : ""}
     <div class="msgs">${c.length ? c.map((m) => `<div class="m ${m.role === "ai" ? "ai" : "du"}">${esc(m.text)}</div>`).join("") : `<div class="m ai">${mode === "samtale" ? `Jeg spiller ${bred() ? "chefen" : "skoleleder"}${samtaleJob ? ` for “${esc(samtaleJob.title)}”` : ""}. Svar, som du ville gøre det i virkeligheden. Du får ærlig feedback undervejs.` : `Hej${me.navn ? " " + esc(me.navn.split(" ")[0]) : ""}! Jeg kender dine job og din profil. Hvad skal vi have styr på?`}</div>`}<div id="tw"></div></div>
     ${c.length ? "" : `<div class="forslag" style="margin-bottom:12px">${sug.map((s) => `<button data-say="${esc(s)}">${esc(s)}</button>`).join("")}</div>`}
     <div class="skriv"><textarea id="inp" rows="1" placeholder="Skriv eller tal …" aria-label="Besked"></textarea>${"webkitSpeechRecognition" in window ? `<button id="mic" data-do="mic" aria-label="Tal" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>` : ""}<button data-do="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button></div>
     ${c.length ? `<button class="plain" data-do="nyChat">Start forfra</button>` : ""}`;
   },
   mig() {
-    if (data.kodeSat && !adgang() && !["soeg", "fag", "byer", "krav", "led", "kilder"].includes(side)) return lockCard() + migMenu();
+    if (data.kodeSat && !adgang() && !["soeg", "fag", "byer", "krav", "moder", "led", "kilder"].includes(side)) return lockCard() + migMenu();
     return side ? `<button class="tilbage" data-do="migTilbage"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Indstillinger</button><h1 class="sidetitel">${SIDER[side][0]}</h1>` + SIDER[side][1]() : profilKort() + tjekliste() + migMenu();
   },
 };
@@ -609,7 +639,7 @@ async function say(t) {
   if ($("#inp")) $("#inp").value = ""; document.activeElement?.blur?.(); render();
   $("#tw").innerHTML = thinking(""); $("#tw").scrollIntoView({ block: "center" });
   try {
-    const r = await ask("chat", { mode: md, messages: c, job: md === "samtale" && samtaleJob ? slim(samtaleJob) : undefined, list: data.jobs.filter(wants).map((j) => `${j.title}, ${where(j)}, frist ${j.deadline || "ukendt"}`) });
+    const r = await ask("chat", { mode: md, sprog: md === "samtale" ? sprog : undefined, messages: c, job: md === "samtale" && samtaleJob ? slim(samtaleJob) : undefined, list: data.jobs.filter(wants).map((j) => `${j.title}, ${where(j)}, frist ${j.deadline || "ukendt"}`) });
     c.push({ role: "ai", text: r.text });
   } catch (e) { c.pop(); toast(e.message); if (view === "chat") { render(); if ($("#inp")) $("#inp").value = t; } return; }
   if (view === "chat") { render(); const l = document.querySelectorAll(".m"); l[l.length - 1]?.scrollIntoView({ block: "start", behavior: "smooth" }); }
@@ -685,13 +715,13 @@ async function subscribe() {
   const reg = await navigator.serviceWorker.ready, { publicKey } = await call("/api/push/key");
   const b = publicKey.replace(/-/g, "+").replace(/_/g, "/"), key = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
   const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-  const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, krav: tilServer(), follow: follow() }); sub = s; if (r.warning) toast(r.warning);
+  const r = await call("/api/push/subscribe", { subscription: s.toJSON(), prefs, krav: tilServer(), hj: tilServerHj(), follow: follow() }); sub = s; if (r.warning) toast(r.warning);
 }
 async function pushOff() { try { await call("/api/push/unsubscribe", { endpoint: sub.endpoint }); await sub.unsubscribe(); sub = null; toast("Notifikationer er slået fra"); } catch (e) { toast(e.message); } render(); }
 let nyT;
 function nySoegning() { save("prefs", prefs); sync(); render(); clearTimeout(nyT); nyT = setTimeout(refresh, 500); } // nye kriterier → ny liste
 let syncT, mailT;
-function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, krav: tilServer(), follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
+function sync() { if (mail.on && adgang()) { clearTimeout(mailT); mailT = setTimeout(() => call("/api/mail", { kode, to: mail.to, prefs, mode: mail.mode, quiet: true }).catch(() => {}), 1200); } if (!sub) return; clearTimeout(syncT); syncT = setTimeout(() => call("/api/push/subscribe", { subscription: sub.toJSON(), prefs, krav: tilServer(), hj: tilServerHj(), follow: follow() }).catch((e) => toast("Valget nåede ikke frem: " + e.message)), 900); }
 const ringBell = () => { const b = $("#bell"); b.classList.remove("ring"); void b.getBoundingClientRect(); b.classList.add("ring"); };
 
 async function refresh() {
@@ -707,10 +737,12 @@ async function check() {
   try { const r = await call("/api/check", {}); await refresh(); toast(r.fresh ? "Jeg har lige tjekket" : "Færdig med at lede"); } catch (e) { toast(e.message); }
   b.classList.remove("busy"); document.body.classList.remove("busy"); render(); autopilot();
 }
-function openHash(h) { if (h === "#krav") { history.replaceState(null, "", "./"); return goSide("krav"); } const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m) return; history.replaceState(null, "", "./"); openJob(decodeURIComponent(m[2]), m[1] === "skriv"); }
+function openHash(h) { if (h === "#krav" || h === "#moder") { history.replaceState(null, "", "./"); return goSide(h.slice(1)); } const m = (h || "").match(/^#(job|skriv)=(.+)$/); if (!m) return; history.replaceState(null, "", "./"); openJob(decodeURIComponent(m[2]), m[1] === "skriv"); }
 
 /* ---------- Tryk ---------- */
 const DO = {
+  modeTil: () => { const dato = $("#mDato").value, tid = $("#mTid").value, hvem = $("#mHvem").value, note = $("#mNote").value.trim().slice(0, 80); if (!dato) return toast("Vælg en dato"); nytHj({ moder: [...(hj().moder || []).filter((m) => m.dato >= dagIso()), { dato, tid, hvem, note }] }); toast("Mødet er gemt"); },
+  cvOk: () => { nytHj({ cv: dagIso() }); toast("Godt. Jeg minder dig om det om en måned"); },
   logEn: async () => { const l = { url: jobById(cur)?.url, ...(marks[cur]?.log || nyLog(jobById(cur))) }; try { await navigator.clipboard.writeText(logLinjer(l).join("\n")); toast("Kopieret. Sæt det ind i jobloggen."); } catch { toast("Kunne ikke kopiere"); } },
   logKopi: async () => { try { await navigator.clipboard.writeText(logs().map((l) => logLinjer(l).join("\n")).join("\n\n")); toast("Alle søgte job er kopieret"); } catch { toast("Kunne ikke kopiere"); } },
   logPdf: async () => {
@@ -769,6 +801,9 @@ document.addEventListener("click", (e) => {
   if (d.skole) return addSkole(d.skole);
   if (d.say) return say(d.say);
   if (d.mode) { mode = d.mode; return render(); }
+  if (d.sprog) { if (sprog !== d.sprog) { sprog = d.sprog; save("sprog", sprog); chat.samtale = []; } return render(); }
+  if (d.fulgt) { setMark(d.fulgt, { fulgt: true }); toast("Godt gået"); return render(); }
+  if (d.modevaek) { nytHj({ moder: (hj().moder || []).filter((m) => m.dato + m.tid + m.hvem !== d.modevaek) }); return; }
   if (d.fag) { prefs.fag = prefs.fag.includes(d.fag) ? prefs.fag.filter((x) => x !== d.fag) : [...prefs.fag, d.fag]; save("prefs", prefs); sync(); return render(); }
   if (d.fjern) { const u = brugere.find((x) => x.id === d.fjern); if (confirm(`Fjern ${u?.email} og alle personens data?`)) call("/api/users/delete", { id: d.fjern }).then(() => { brugere = brugere.filter((x) => x.id !== d.fjern); render(); toast("Brugeren er fjernet"); }).catch((x) => toast(x.message)); return; }
   if (d.kopi) { navigator.clipboard.writeText(d.kopi).then(() => { b.textContent = "Kopieret ✓"; setTimeout(() => (b.textContent = "Kopiér"), 2000); }).catch(() => toast("Hold fingeren på teksten for at kopiere")); return; }
@@ -807,6 +842,8 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", (e) => {
   const L = e.target.dataset.log;
   if (e.target.id === "kravPaa") nytKrav({ paa: e.target.checked });
+  if (e.target.id === "hjOp") nytHj({ op: e.target.checked });
+  if (e.target.id === "hjRap") nytHj({ rap: e.target.checked });
   if (L) {
     if (L === "dato" && !(e.target.value && e.target.value <= dagIso())) { e.target.value = marks[cur]?.log?.dato || dagIso(); return toast("Vælg en dato til og med i dag"); }
     setLog(cur, { [L]: e.target.value.trim() }); const f = $("#logBoks p.s"), m = manglerI(marks[cur].log); if (f) f.textContent = m.length ? `Mangler: ${m.join(", ")}` : "Alt er udfyldt.";

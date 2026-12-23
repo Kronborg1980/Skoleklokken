@@ -5,6 +5,7 @@ import { FAG, hoved, mine, jobFag, classify, wants, normTitle, daysBetween, ZIPS
 import { deepSearch } from "./deep.mjs";
 import { adrKlar, adresseI, stedPos } from "./adr.mjs";
 import { kravBesked } from "./krav.mjs";
+import { hjBesked } from "./hjaelp.mjs";
 import { mailRound } from "./mail.mjs";
 import { fetchKommune, fetchLaererjob, readJobnet, fetchDetail, isCandidate } from "./sources.mjs";
 
@@ -203,9 +204,11 @@ async function ring(env, jobs, push, downs, now) {
     }
     const kb = kravBesked(s.krav, s.kravSendt, now, h); let kravSendt = s.kravSendt || [];
     if (kb) { const { id, ...besked } = kb; msgs.push({ ...besked, ids: [], krav: id }); }
+    const hb = hjBesked(s.hj, s.krav, s.kravSendt || [], now, h);
+    if (hb) { const { id, ...besked } = hb; msgs.push({ ...besked, ids: [], krav: id }); }
     for (const { ids, remind, krav, ...payload } of msgs) {
       const r = await push(s.sub, payload);
-      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; if (remind) { reminded.add(remind); changed = true; } if (krav) { kravSendt = [...kravSendt, krav].slice(-6); changed = true; } }
+      if (r.state === "accepted") { ids.forEach((i) => seen.add(i)); changed = changed || ids.length > 0; if (remind) { reminded.add(remind); changed = true; } if (krav) { kravSendt = [...kravSendt, krav].slice(-60); changed = true; } }
       else if (r.state === "expired") { expired = true; break; }
       else console.error("push", r.detail); // prøves igen ved næste tjek
     }

@@ -8,6 +8,7 @@ import { mailReady, validMail, saveMail, stopMail, stopByToken, smtpSend } from 
 import { loginReady, startLogin, handleLogin, session } from "./login.mjs";
 import { withConfig, setup, kodeSat } from "./setup.mjs";
 import { cleanKrav } from "./krav.mjs";
+import { cleanHj } from "./hjaelp.mjs";
 import { adrKlar, findAdresse, koer } from "./adr.mjs";
 import { connect } from "cloudflare:sockets";
 
@@ -125,7 +126,7 @@ async function api(req, env, path) {
     const s = (await env.KV.get("state", "json")) || { jobs: {} };
     const since = old && JSON.stringify(old.prefs) === JSON.stringify(prefs) ? old.since : new Date().toISOString(); // alle slags job: kun dem, der kommer herefter
     const known = Object.values(s.jobs).filter((j) => j.done).map((j) => j.id);
-    await env.KV.put(key, JSON.stringify({ sub, prefs, since, ejer: body.bruger, krav: cleanKrav(body.krav), kravSendt: old?.kravSendt || [], follow: (Array.isArray(body.follow) ? body.follow : []).map((x) => String(x).slice(0, 400)).slice(0, 60), reminded: old?.reminded || [], notified: [...new Set([...(old?.notified || []), ...known])] }));
+    await env.KV.put(key, JSON.stringify({ sub, prefs, since, ejer: body.bruger, krav: cleanKrav(body.krav), hj: cleanHj(body.hj), kravSendt: old?.kravSendt || [], follow: (Array.isArray(body.follow) ? body.follow : []).map((x) => String(x).slice(0, 400)).slice(0, 60), reminded: old?.reminded || [], notified: [...new Set([...(old?.notified || []), ...known])] }));
     if (!old) {
       const r = await deps(env).push(sub, { title: "Beskeder er slået til", body: "Du får besked, så snart der er et nyt job til dig.", tag: "velkommen", url: "./" });
       if (r.state !== "accepted") return json({ ok: true, warning: r.detail });

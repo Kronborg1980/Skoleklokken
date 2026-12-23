@@ -33,9 +33,9 @@ Svar kun med JSON: {"sporgsmaal":["4 gode, konkrete spørgsmål, der får ansøg
     case "feedback": return { json: true, prompt: base + `Ansøgeren har selv skrevet dette:\n<udkast>\n${cut(b.draft, 8000)}\n</udkast>\nGiv ærlig, venlig feedback som en erfaren skoleleder, der læser 60 ansøgninger. Skriv den ikke om.
 Svar kun med JSON: {"indtryk":"1-2 sætninger: ville du kalde til samtale, og hvorfor/hvorfor ikke","godt":["højst 3, citér kort"],"ret":["højst 4 konkrete rettelser, vigtigste først"],"stavefejl":["fejl → rettelse, kun reelle fejl"]}` };
     case "chat": {
-      const interview = b.mode === "samtale";
+      const interview = b.mode === "samtale", sprog = { tysk: "Hele samtalen foregår på tysk (spørgsmål og feedback på tysk, feedback må gerne have en kort dansk forklaring).", engelsk: "Hele samtalen foregår på engelsk." }[b.sprog] || "";
       return { system: RULES + "\n" + base + (interview
-        ? `Du spiller skolelederen i en øvesamtale om jobbet (er der intet opslag, så om et lærerjob i folkeskolen). Stil ÉT realistisk spørgsmål ad gangen. Når ansøgeren har svaret: giv 1-2 sætninger ærlig feedback (hvad virkede, hvad manglede), og stil så næste spørgsmål. Efter 5 spørgsmål: slut med en kort samlet vurdering. Skriv kort, som man taler.`
+        ? sprog + `Du spiller skolelederen i en øvesamtale om jobbet (er der intet opslag, så om et lærerjob i folkeskolen). Stil ÉT realistisk spørgsmål ad gangen. Når ansøgeren har svaret: giv 1-2 sætninger ærlig feedback (hvad virkede, hvad manglede), og stil så næste spørgsmål. Efter 5 spørgsmål: slut med en kort samlet vurdering. Skriv kort, som man taler.`
         : `Svar kort og konkret (højst 130 ord), medmindre der bedes om mere. Hjælp med jobsøgning, ansøgninger, samtaler og løn-/ansættelsesspørgsmål. Ved regler, løn og overenskomst: sig, at det bør tjekkes hos Danmarks Lærerforening. Job på listen lige nu:\n${cut((b.list || []).map((x) => `- ${x}`).join("\n"), 2500) || "(ingen)"}`)
         + "\nRen tekst uden markdown.", chat: true };
     }
